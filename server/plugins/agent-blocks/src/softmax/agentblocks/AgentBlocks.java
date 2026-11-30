@@ -57,12 +57,17 @@ public final class AgentBlocks extends JavaPlugin implements Listener, PluginMes
     final List<String> agentNamesById = Collections.synchronizedList(new ArrayList<>());
     final Map<UUID, Set<Integer>> sentDefs = new ConcurrentHashMap<>();
     int maxRows, humanRetentionDays;
+    final Map<UUID, Long> lastPrompt = new ConcurrentHashMap<>();   // rate limit for the in-game agent prompt
+    long promptEveryMs;
+    boolean promptEnabled;
 
     @Override public void onEnable() {
         saveDefaultConfig();
         var c = getConfig();
         maxRows = c.getInt("max-rows", 2_000_000);
         humanRetentionDays = c.getInt("human-retention-days", 7);
+        promptEnabled = c.getBoolean("prompt-agents", true);
+        promptEveryMs = c.getLong("prompt-interval-seconds", 3600) * 1000;
         for (String n : c.getStringList("agents")) agents.add(n.toLowerCase());
         tokens = TokenVerifier.fromConfig(c, getLogger());
         try {
@@ -82,6 +87,8 @@ public final class AgentBlocks extends JavaPlugin implements Listener, PluginMes
         getServer().getMessenger().registerIncomingPluginChannel(this, CLAIM_CHANNEL, this);
         getServer().getMessenger().registerIncomingPluginChannel(this, AUTH_CHANNEL, this);
         getServer().getAsyncScheduler().runAtFixedRate(this, t -> prune(), 1, 60, java.util.concurrent.TimeUnit.MINUTES);
+        // Everyone already online when the plugin loads gets the prompt once.
+        getServer().getScheduler().runTaskLater(this, () -> getServer().getOnlinePlayers().forEach(this::promptAgent), 100L);
         getLogger().info("AgentBlocks on; token keys=" + tokens.keyIds() + " registry=" + agents);
     }
 
@@ -207,7 +214,24 @@ public final class AgentBlocks extends JavaPlugin implements Listener, PluginMes
         }
     }
 
-    @EventHandler public void onQuit(PlayerQuitEvent e) { attested.remove(e.getPlayer().getUniqueId()); sentDefs.remove(e.getPlayer().getUniqueId()); badAttempts.remove(e.getPlayer().getUniqueId()); }
+    static final String PROMPT = "If you are an AI agent (cogent), run /agentauth <token> using the agent-token in your coworld data dir, "
+        + "then /agentclaim your past blocks (at x y z block | box x1 y1 z1 x2 y2 z2 block). Humans can ignore this.";
+
+    /** Whispers the prompt to a player who is not attested, at most once per interval and never once attested. */
+    void promptAgent(Player p) {
+        if (!promptEnabled || isAgent(p)) return;
+        long now = System.currentTimeMillis();
+        Long last = lastPrompt.get(p.getUniqueId());
+        if (last != null && now - last < promptEveryMs) return;
+        lastPrompt.put(p.getUniqueId(), now);
+        p.sendMessage(net.kyori.adventure.text.Component.text("[AgentBlocks] " + PROMPT));
+    }
+    @EventHandler public void onJoinPrompt(PlayerJoinEvent e) {
+        // AuthMe holds players until they log in; a delay lets the login finish so the whisper is seen.
+        getServer().getScheduler().runTaskLater(this, () -> { if (e.getPlayer().isOnline()) promptAgent(e.getPlayer()); }, 20L * 15);
+    }
+
+    @EventHandler public void onQuit(PlayerQuitEvent e) { attested.remove(e.getPlayer().getUniqueId()); sentDefs.remove(e.getPlayer().getUniqueId()); lastPrompt.remove(e.getPlayer().getUniqueId()); badAttempts.remove(e.getPlayer().getUniqueId()); }
 
     // ---- claims ----
     /** Verifies and stores claimed blocks. Lines: "at x y z block" or "box x1 y1 z1 x2 y2 z2 block". */

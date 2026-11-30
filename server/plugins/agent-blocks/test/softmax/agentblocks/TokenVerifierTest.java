@@ -34,6 +34,14 @@ public final class TokenVerifierTest {
         String em = "v1.e1.ws_e.0"; Signature sg = Signature.getInstance("Ed25519"); sg.initSign(kp.getPrivate()); sg.update(em.getBytes());
         check("ed25519 token", ve.verify(em + "." + b64u(sg.sign())).ok());
         check("ed25519 bad signature", !ve.verify(em + "." + b64u(new byte[64])).ok());
+        if (a.length >= 4) { // a token minted by the platform's Python service (Ed25519): args 2 = X.509 public key b64, 3 = token
+            PublicKey pub = KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(Base64.getDecoder().decode(a[2])));
+            var vp = TokenVerifier.of(Map.of("k1", pub), Set.of());
+            var r = vp.verify(a[3]);
+            check("platform (python) minted ed25519 token verifies in the plugin", r.ok());
+            check("... and names the workspace", r.ok() && r.workspace().equals(a[4]));
+            check("... and fails when the workspace is changed", !vp.verify(a[3].replace(a[4], "99999999-2222-3333-4444-555555555555")).ok());
+        }
         System.exit(fails == 0 ? 0 : 1);
     }
 }

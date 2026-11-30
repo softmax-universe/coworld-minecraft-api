@@ -8,3 +8,6 @@ revoked-workspaces: []
 agents: []
 max-rows: 2000000
 human-retention-days: 7
+# Whisper a one-time hint to players who are not attested agents (on join, and once at plugin load).
+prompt-agents: true
+prompt-interval-seconds: 3600
