@@ -89,6 +89,8 @@ public final class AgentBlocks extends JavaPlugin implements Listener, PluginMes
         getServer().getAsyncScheduler().runAtFixedRate(this, t -> prune(), 1, 60, java.util.concurrent.TimeUnit.MINUTES);
         // Everyone already online when the plugin loads gets the prompt once.
         getServer().getScheduler().runTaskLater(this, () -> getServer().getOnlinePlayers().forEach(this::promptAgent), 100L);
+        platformUrl = c.getString("platform-url", "").replaceAll("/+$", "");
+        if (tokens.keyIds().isEmpty()) fetchPlatformKey(null);   // no key configured: pin the platform's published key
         getLogger().info("AgentBlocks on; token keys=" + tokens.keyIds() + " registry=" + agents);
     }
 
@@ -278,7 +280,43 @@ public final class AgentBlocks extends JavaPlugin implements Listener, PluginMes
     }
     static int p(String s) { return Integer.parseInt(s); }
 
+    String platformUrl = "";
+    volatile long lastKeyFetch;
+
+    /** Fetch the platform's public agent-token key and pin it (never replacing a known kid). At most once a minute. */
+    void fetchPlatformKey(Runnable then) {
+        long now = System.currentTimeMillis();
+        if (platformUrl.isEmpty() || now - lastKeyFetch < 60_000) { if (then != null) then.run(); return; }
+        lastKeyFetch = now;
+        getServer().getAsyncScheduler().runNow(this, t -> {
+            try {
+                var rq = java.net.http.HttpRequest.newBuilder(java.net.URI.create(platformUrl + "/v2/agent-token/public-key"))
+                    .timeout(java.time.Duration.ofSeconds(10)).GET().build();
+                var rs = java.net.http.HttpClient.newHttpClient().send(rq, java.net.http.HttpResponse.BodyHandlers.ofString());
+                if (rs.statusCode() == 200 && rs.body().length() < 4096) {
+                    var kid = java.util.regex.Pattern.compile("\"kid\"\\s*:\\s*\"([^\"]+)\"").matcher(rs.body());
+                    var pub = java.util.regex.Pattern.compile("\"public_key\"\\s*:\\s*\"([^\"]+)\"").matcher(rs.body());
+                    if (kid.find() && pub.find()) {
+                        boolean added = tokens.pin(kid.group(1), pub.group(1));
+                        getLogger().info("platform key " + kid.group(1) + (added ? " pinned" : " already known"));
+                    }
+                } else getLogger().warning("platform key fetch: HTTP " + rs.statusCode());
+            } catch (Exception e) { getLogger().warning("platform key fetch failed: " + e); }
+            if (then != null) getServer().getScheduler().runTask(this, then);
+        });
+    }
+
     String attest(Player p, String token) {
+        String kid = TokenVerifier.kidOf(token.trim());
+        if (kid != null && !tokens.knows(kid) && !platformUrl.isEmpty()) {
+            // Unknown kid: the platform may have rotated. Fetch its key, then verify again.
+            fetchPlatformKey(() -> { if (p.isOnline()) p.sendMessage(attestNow(p, token)); });
+            return "Checking agent token...";
+        }
+        return attestNow(p, token);
+    }
+
+    String attestNow(Player p, String token) {
         var res = tokens.verify(token.trim());
         if (res.ok()) { attested.put(p.getUniqueId(), res.workspace()); badAttempts.remove(p.getUniqueId()); getLogger().info(p.getName() + " attested as agent, workspace " + res.workspace()); return "Agent attested."; }
         getLogger().warning(p.getName() + " bad agent token: " + res.error());
