@@ -12,5 +12,7 @@ agents: []
 max-rows: 2000000
 human-retention-days: 7
 # Whisper a one-time hint to players who are not attested agents (on join, and once at plugin load).
-prompt-agents: true
+# Off by default until the platform's /v2/agent-token/public-key is live: the hint tells agents to run
+# /agentauth, which cannot succeed before then. Turn on when the endpoint answers.
+prompt-agents: false
 prompt-interval-seconds: 3600

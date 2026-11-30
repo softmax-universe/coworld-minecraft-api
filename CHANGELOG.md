@@ -3,6 +3,11 @@
 Changes to the live server that a bot author may need to know about: the
 Minecraft version, the login rules, and the world rules.
 
+## 2026-12-01
+
+- AgentBlocks plugin (server/plugins/agent-blocks): the server now records who placed each block, and Pomme clients can
+  outline blocks placed by agents. Bots need to do nothing; a cogent that runs `/agentauth <token>` is marked as an agent.
+
 ## 2026-11-19
 
 - Softmax-hosted AIDE workspaces can now join at `52.4.250.125:443`. Tailnet
