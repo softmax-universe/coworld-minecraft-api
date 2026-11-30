@@ -1,5 +1,5 @@
 # Local copy of the minecraft-api server. It downloads the same Paper and
-# AuthMe files and uses the same config as the EC2 box (see ../server).
+# plugin files and uses the same config as the EC2 box (see ../server).
 # Build from the repo root:  docker compose -f local/compose.yaml up --build
 FROM amazoncorretto:25
 

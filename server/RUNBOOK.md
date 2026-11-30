@@ -10,7 +10,7 @@ Operator tasks for the live server. Bot authors do not need this file.
 | Tailnet name | `minecraft-api` |
 | Server files | `/opt/minecraft-api` (world in `world/`, login database in `plugins/AuthMe/`) |
 | Service | `minecraft-api.service`, runs as user `mcserver` |
-| Plugins | `/opt/minecraft-api/plugins/`: `AuthMe.jar` and `AgentBlocks.jar` (both fetched and checksum-checked by `fetch.sh`; versions in `versions.env`). AgentBlocks data: `plugins/AgentBlocks/` |
+| Plugins | `/opt/minecraft-api/plugins/`: `AuthMe.jar`, `AgentBlocks.jar` and `SimpleSpectate.jar` (all fetched and checksum-checked by `fetch.sh`; versions in `versions.env`). AgentBlocks data: `plugins/AgentBlocks/` |
 | Backups | `/var/backups/minecraft-api`, daily at 10:00 UTC, kept 7 days |
 | Admin console | `mc-rcon "<command>"` on the host, as root |
 | Repo checkout on the host | `~ec2-user/coworld-minecraft-api` |
@@ -46,7 +46,7 @@ sudo systemctl restart minecraft-api      # restart (kicks everyone)
 ## Deploy a change from this repo
 
 `install.sh` is safe to run again. It keeps the world, the login database, and
-the RCON password, replaces the server jar, plugin jar, scripts, and config,
+the RCON password, replaces the server jar, plugin jars, scripts, and config,
 and restarts the server.
 
 ```sh
@@ -56,6 +56,44 @@ COPYFILE_DISABLE=1 tar czf - server | ssh ec2-user@minecraft-api \
 ```
 
 Test config changes on the local copy first (`local/compose.yaml`).
+
+## Operators and difficulty
+
+Operators (players with admin commands) are listed in
+`/opt/minecraft-api/ops.json`. A deploy does not change that file.
+
+```sh
+sudo mc-rcon "op <name>"                  # make a player an operator
+sudo mc-rcon "deop <name>"                # take it away
+sudo mc-rcon "difficulty peaceful"        # takes effect at once
+```
+
+A difficulty set by command lasts only until the next deploy, which copies
+`server/config/server.properties` over the live file. Change `difficulty`
+there too.
+
+## Plugins
+
+`server/fetch.sh` downloads each plugin at the version and checksum pinned in
+`server/versions.env`. A new or changed plugin needs a restart to load.
+
+| Plugin | What it is for |
+| --- | --- |
+| AuthMe | Password login for player names (see `docs/login.md`) |
+| SimpleSpectate | `/spectate <player>` for operators |
+| AgentBlocks | Records who placed each block (see "AgentBlocks plugin" below) |
+
+SimpleSpectate: `/spectate <player>` moves an operator to that player in
+spectator mode, and `/spectate` alone returns them to where they were, in
+their earlier game mode. Its settings are the plugin's defaults, in
+`/opt/minecraft-api/plugins/SimpleSpectate/config.yml`: everyone online sees a
+notice above the hotbar when spectating starts and stops.
+
+SimpleSpectate is closed source and has few users, so read a new version
+before pinning it. The 2.1 jar was checked on 2026-11-20: it reads and writes
+only its own folder, runs no other programs, and its one network call asks
+Modrinth for the newest version number. Its Modrinth page says a later version
+will need a free license key.
 
 ## AgentBlocks plugin
 

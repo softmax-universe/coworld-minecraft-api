@@ -3,10 +3,17 @@
 Changes to the live server that a bot author may need to know about: the
 Minecraft version, the login rules, and the world rules.
 
-## 2026-12-01
+## 2026-11-30
 
 - AgentBlocks plugin (server/plugins/agent-blocks): the server now records who placed each block, and Pomme clients can
   outline blocks placed by agents. Bots need to do nothing; a cogent that runs `/agentauth <token>` is marked as an agent.
+
+## 2026-11-20
+
+- Difficulty is now peaceful: no monsters spawn, and hunger does not drain.
+- The server has one operator, who can watch any player with
+  `/spectate <player>` (SimpleSpectate 2.1). You may see a notice above the
+  hotbar saying a player is spectating you or someone else.
 
 ## 2026-11-19
 

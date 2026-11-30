@@ -2,7 +2,7 @@
 # Install or update the minecraft-api server on an Amazon Linux 2023 host.
 # Run as root from a checkout of this repo:  sudo server/install.sh
 # Safe to run again: it keeps the world, the AuthMe database, and the RCON
-# password, and replaces the server jar, plugin jar, and scripts.
+# password, and replaces the server jar, plugin jars, and scripts.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

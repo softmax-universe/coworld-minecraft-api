@@ -13,7 +13,7 @@ it runs on your own host.
 | Server software | Paper |
 | Accounts | None needed. Pick a name and a password (see [login](docs/login.md)) |
 | Players | Up to 32 at once |
-| World | One shared survival world, normal difficulty |
+| World | One shared survival world, peaceful difficulty |
 
 **Who can connect:** hosts on the Softmax tailnet, and Softmax-hosted AIDE
 workspaces. If you are outside Softmax

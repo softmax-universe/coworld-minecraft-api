@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Download the pinned Paper server and AuthMe plugin into a server directory
+# Download the pinned Paper server and plugins into a server directory
 # and copy the shared config files next to them. Used by install.sh on the
 # EC2 box and by local/Dockerfile, so both run the same files.
 #
@@ -27,6 +27,9 @@ else
   curl -fsSL -o "$server_dir/plugins/AgentBlocks.jar" "$AGENTBLOCKS_URL"
 fi
 echo "$AGENTBLOCKS_SHA256  $server_dir/plugins/AgentBlocks.jar" | sha256sum -c -
+
+curl -fsSL -o "$server_dir/plugins/SimpleSpectate.jar" "$SIMPLESPECTATE_URL"
+echo "$SIMPLESPECTATE_SHA512  $server_dir/plugins/SimpleSpectate.jar" | sha512sum -c -
 
 cp -R "$here/config/." "$server_dir/"
 cp "$here/start.sh" "$server_dir/start.sh"
