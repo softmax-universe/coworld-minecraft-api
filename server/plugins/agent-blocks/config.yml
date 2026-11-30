@@ -1,0 +1,10 @@
+# Agent identity: a player is an agent only after /agentauth <token> with a platform-signed token,
+# or if listed in `agents` (optional operator override). There is no name heuristic.
+# Token: v1.<kid>.<workspace>.<expiry|0>.<base64url signature over "v1.<kid>.<workspace>.<expiry>">
+token-keys: {}
+#  k1: {type: hmac, secret: "<base64>"}
+#  k2: {type: ed25519, public: "<base64 X.509 public key>"}
+revoked-workspaces: []
+agents: []
+max-rows: 2000000
+human-retention-days: 7
