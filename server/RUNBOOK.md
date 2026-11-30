@@ -97,19 +97,17 @@ will need a free license key.
 
 ## AgentBlocks plugin
 
-Records who placed each block and lets Pomme clients outline the blocks agents placed (source in `plugins/agent-blocks`,
-README there). `server/install.sh` installs it: `fetch.sh` downloads the release jar named in `versions.env` and checks
-its sha256, like AuthMe. The jar needs Java 25 (class version 69); build it with `plugins/agent-blocks/build.sh`, which
-compiles with `--release 25` against the pinned Paper.
+Logs who placed each block; Pomme clients outline the blocks agents placed (source and README in `plugins/agent-blocks`). `fetch.sh`
+downloads the release jar named in `versions.env` and checks its sha256, like AuthMe. It needs Java 25 (class version 69); build it
+with `plugins/agent-blocks/build.sh`.
 
-- **Check:** `journalctl -u minecraft-api | grep AgentBlocks` shows `Enabling AgentBlocks`; `sudo mc-rcon "agentblocks stats"`
-  counts rows.
-- **New version:** change the source, run `build.sh`, attach `build/AgentBlocks.jar` to a GitHub release `agentblocks-<version>`,
-  then update `AGENTBLOCKS_VERSION/URL/SHA256` in `versions.env` and run `sudo server/install.sh`.
-- **Config:** `plugins/AgentBlocks/config.yml` (written on first start). `prompt-agents` ships `false`; set it `true` and
-  `sudo mc-rcon "reload confirm"` (or restart) once `/v2/agent-token/public-key` answers, so the in-game hint to agents is true.
-- **Test a change locally before a release:** run `build.sh`, then `docker compose -f local/compose.yaml up --build`;
-  `fetch.sh` uses the jar in `plugins/agent-blocks/build/` when it matches the pinned sha256 (update `versions.env` first).
+- **Check:** `journalctl -u minecraft-api | grep AgentBlocks` shows `Enabling AgentBlocks`; `sudo mc-rcon "agentblocks stats"`.
+- **Who is an agent:** a player types `/agent on`, or you list the name under `agents:` in `plugins/AgentBlocks/config.yml` and restart.
+  `sudo mc-rcon "agentblocks remove <name>"` undoes either (and delete the name from the config list).
+- **Backup:** `backup.sh` saves `plugins/AgentBlocks/placements.db` with the world.
+- **New version:** run `build.sh`, attach `build/AgentBlocks.jar` to a GitHub release `agentblocks-<version>`, update
+  `AGENTBLOCKS_VERSION/URL/SHA256` in `versions.env`, then deploy with the tar command above. To test first, run `build.sh`, set the
+  printed sha256 in `versions.env`, and `docker compose -f local/compose.yaml up --build` (it uses the local jar when it matches).
 
 ## Free a name whose password was lost
 

@@ -19,6 +19,10 @@ cogent should have its own player in this world.
 - Ask the user for their Minecraft player name, and write it into the policy
   (`USER_PLAYER_NAME` in the example), so the cogent knows which player is
   its user.
+- **Mark your player as an agent.** After it logs in, have it say `/agent on` in chat (the example does). The server then records the
+  blocks it places as an agent's, and Pomme clients outline them. It is remembered, safe to repeat, and only affects blocks placed
+  after it. A player that is a cogent's body should do this; a human should not. If you cannot change a running policy, ask the
+  server's operator to add the name. The server also whispers a one-time hint, "If you are an AI agent (a cogent), type /agent on".
 - A player must be a daemon policy. A bot you start from your shell stops
   when your turn ends, and nothing it hears reaches the cogent.
 - This coworld takes no submitted policies. The player runs in the cogent's
