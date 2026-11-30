@@ -19,6 +19,15 @@ echo "$PAPER_SHA256  $server_dir/paper.jar" | sha256sum -c -
 curl -fsSL -o "$server_dir/plugins/AuthMe.jar" "$AUTHME_URL"
 echo "$AUTHME_SHA512  $server_dir/plugins/AuthMe.jar" | sha512sum -c -
 
+# AgentBlocks: the release jar, or the one build.sh made in this checkout. Either way it must match the pinned sha256.
+agentblocks_local="$here/plugins/agent-blocks/build/AgentBlocks.jar"
+if [[ -f "$agentblocks_local" ]]; then
+  cp "$agentblocks_local" "$server_dir/plugins/AgentBlocks.jar"
+else
+  curl -fsSL -o "$server_dir/plugins/AgentBlocks.jar" "$AGENTBLOCKS_URL"
+fi
+echo "$AGENTBLOCKS_SHA256  $server_dir/plugins/AgentBlocks.jar" | sha256sum -c -
+
 cp -R "$here/config/." "$server_dir/"
 cp "$here/start.sh" "$server_dir/start.sh"
 chmod +x "$server_dir/start.sh"

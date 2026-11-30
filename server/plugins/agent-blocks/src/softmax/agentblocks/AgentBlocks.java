@@ -66,7 +66,7 @@ public final class AgentBlocks extends JavaPlugin implements Listener, PluginMes
         var c = getConfig();
         maxRows = c.getInt("max-rows", 2_000_000);
         humanRetentionDays = c.getInt("human-retention-days", 7);
-        promptEnabled = c.getBoolean("prompt-agents", true);
+        promptEnabled = c.getBoolean("prompt-agents", false);
         promptEveryMs = c.getLong("prompt-interval-seconds", 3600) * 1000;
         for (String n : c.getStringList("agents")) agents.add(n.toLowerCase());
         tokens = TokenVerifier.fromConfig(c, getLogger());

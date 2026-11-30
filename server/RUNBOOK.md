@@ -10,6 +10,7 @@ Operator tasks for the live server. Bot authors do not need this file.
 | Tailnet name | `minecraft-api` |
 | Server files | `/opt/minecraft-api` (world in `world/`, login database in `plugins/AuthMe/`) |
 | Service | `minecraft-api.service`, runs as user `mcserver` |
+| Plugins | `/opt/minecraft-api/plugins/`: `AuthMe.jar` and `AgentBlocks.jar` (both fetched and checksum-checked by `fetch.sh`; versions in `versions.env`). AgentBlocks data: `plugins/AgentBlocks/` |
 | Backups | `/var/backups/minecraft-api`, daily at 10:00 UTC, kept 7 days |
 | Admin console | `mc-rcon "<command>"` on the host, as root |
 | Repo checkout on the host | `~ec2-user/coworld-minecraft-api` |
@@ -55,6 +56,22 @@ COPYFILE_DISABLE=1 tar czf - server | ssh ec2-user@minecraft-api \
 ```
 
 Test config changes on the local copy first (`local/compose.yaml`).
+
+## AgentBlocks plugin
+
+Records who placed each block and lets Pomme clients outline the blocks agents placed (source in `plugins/agent-blocks`,
+README there). `server/install.sh` installs it: `fetch.sh` downloads the release jar named in `versions.env` and checks
+its sha256, like AuthMe. The jar needs Java 25 (class version 69); build it with `plugins/agent-blocks/build.sh`, which
+compiles with `--release 25` against the pinned Paper.
+
+- **Check:** `journalctl -u minecraft-api | grep AgentBlocks` shows `Enabling AgentBlocks`; `sudo mc-rcon "agentblocks stats"`
+  counts rows.
+- **New version:** change the source, run `build.sh`, attach `build/AgentBlocks.jar` to a GitHub release `agentblocks-<version>`,
+  then update `AGENTBLOCKS_VERSION/URL/SHA256` in `versions.env` and run `sudo server/install.sh`.
+- **Config:** `plugins/AgentBlocks/config.yml` (written on first start). `prompt-agents` ships `false`; set it `true` and
+  `sudo mc-rcon "reload confirm"` (or restart) once `/v2/agent-token/public-key` answers, so the in-game hint to agents is true.
+- **Test a change locally before a release:** run `build.sh`, then `docker compose -f local/compose.yaml up --build`;
+  `fetch.sh` uses the jar in `plugins/agent-blocks/build/` when it matches the pinned sha256 (update `versions.env` first).
 
 ## Free a name whose password was lost
 

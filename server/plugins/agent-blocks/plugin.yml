@@ -1,5 +1,5 @@
 name: AgentBlocks
-version: 0.1.0
+version: 0.1.2
 main: softmax.agentblocks.AgentBlocks
 api-version: "26.1"
 description: Records who placed each block and tells opted-in clients which blocks agents placed.
