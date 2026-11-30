@@ -18,7 +18,7 @@ import org.bukkit.configuration.file.FileConfiguration;
  */
 final class TokenVerifier {
     record Result(boolean ok, String workspace, String error) {}
-    private final Map<String, Object> keys = new HashMap<>();   // kid -> byte[] secret | PublicKey
+    private final Map<String, Object> keys = new java.util.concurrent.ConcurrentHashMap<>();   // kid -> byte[] secret | PublicKey
     private final Set<String> revoked = new HashSet<>();
 
     static TokenVerifier fromConfig(FileConfiguration c, Logger log) {
@@ -38,6 +38,17 @@ final class TokenVerifier {
     static TokenVerifier of(Map<String, Object> keys, Set<String> revoked) {
         TokenVerifier v = new TokenVerifier(); v.keys.putAll(keys); v.revoked.addAll(revoked); return v;
     }
+
+    /** Pin a platform-published Ed25519 key (base64 X.509). Never replaces a kid that is already known. */
+    boolean pin(String kid, String publicB64) throws GeneralSecurityException {
+        if (!kid.matches("[A-Za-z0-9_-]{1,32}")) throw new GeneralSecurityException("bad kid");
+        PublicKey k = KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(Base64.getDecoder().decode(publicB64)));
+        return keys.putIfAbsent(kid, k) == null;
+    }
+
+    boolean knows(String kid) { return keys.containsKey(kid); }
+
+    static String kidOf(String token) { String[] t = token.split("\\."); return t.length == 5 ? t[1] : null; }
 
     Set<String> keyIds() { return keys.keySet(); }
 
