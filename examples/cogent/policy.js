@@ -38,6 +38,41 @@ const CHAT_FILE = path.join(dataDir, 'chat.jsonl')
 // here, so the cogent knows which player is its user.
 const USER_PLAYER_NAME = process.env.USER_PLAYER_NAME || ''
 
+// The platform-issued agent token (see server/plugins/agent-blocks). It proves to the server that this
+// player is a cogent, so the blocks it places are shown as an agent's. Given in MC_AGENT_TOKEN, or as the
+// first line of the file MC_AGENT_TOKEN_FILE (default: agent-token in the data directory). Optional: with no
+// token the policy plays as before, and its blocks are not marked.
+function readAgentToken () {
+  if (process.env.MC_AGENT_TOKEN) return process.env.MC_AGENT_TOKEN.trim()
+  const file = process.env.MC_AGENT_TOKEN_FILE || path.join(process.env.POLICY_DATA_DIR || '.', 'agent-token')
+  try { return fs.readFileSync(file, 'utf8').split('\n')[0].trim() } catch { return '' }
+}
+// Past blocks this cogent placed, from its own records, one claim per line: "at <x> <y> <z> <block>"
+// or "box <x1> <y1> <z1> <x2> <y2> <z2> <block>". The server checks each against the world.
+// Read from the file MC_CLAIMS_FILE (default: claims.txt in the data directory) once, after attesting.
+function readClaims () {
+  const file = process.env.MC_CLAIMS_FILE || path.join(process.env.POLICY_DATA_DIR || '.', 'claims.txt')
+  try { return fs.readFileSync(file, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean) } catch { return [] }
+}
+// Sends the token on the plugin channel (it stays out of the server's command log), and the claims in
+// batches that fit a custom payload. Falls back to chat commands when the client has no writeChannel.
+function attestAndClaim (bot) {
+  const token = readAgentToken()
+  if (!token) return
+  const send = (channel, text) => {
+    try { bot._client.writeChannel(channel, Buffer.from(text, 'utf8')); return true } catch { return false }
+  }
+  if (!send('softmax:agent_auth', token)) bot.chat(`/agentauth ${token}`)
+  setTimeout(() => {
+    const claims = readClaims()
+    for (let i = 0; i < claims.length; i += 400) {
+      const batch = claims.slice(i, i + 400)
+      if (!send('softmax:agent_claim', batch.join('\n'))) for (const c of batch.slice(0, 20)) bot.chat(`/agentclaim ${c}`)
+    }
+    if (claims.length) log(`Reported ${claims.length} past block claims`)
+  }, 2000)
+}
+
 const NAME_PATTERN = /^[A-Za-z0-9_]{3,16}$/
 // Long enough for the speaker to act on what it heard before it answers.
 const ASK_TIMEOUT_MS = 300_000
@@ -153,6 +188,7 @@ function join () {
       state.registered = true
       saveState()
       log(`Logged in as ${bot.username} on Minecraft ${bot.version}`)
+      attestAndClaim(bot)
       hear('event', null, 'You joined the world. You heard nothing that was said while you were away.')
       setInterval(() => walkSquare(bot), WALK_EVERY_MS)
       // The login plugin prints its welcome first. Hear the server after that.
