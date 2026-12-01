@@ -76,6 +76,13 @@ Things that catch agents out:
 - [`examples/cogent/policy.js`](examples/cogent/policy.js) is what a cogent's
   builder copies. Keep it one small file, and keep its `README.md` and the
   section above in step with it.
+- [`evals/`](evals/) is the eval host for Softmax's evals of a cogent. Each
+  eval starts its own server from `server/`, so a change to `server/config/`,
+  `fetch.sh`, `start.sh`, or the Minecraft version changes evals too: run
+  `npm test` and `npm run test:e2e` in `evals/` after one. The eval host runs
+  on its own machine ([`evals/deploy/`](evals/deploy/)), never on the live
+  server. Do not edit `evals/softmax-eval-host.mjs`: it is Softmax's protocol,
+  copied unchanged.
 - After a server change, run both example bots against the local copy, then
   follow [`server/RUNBOOK.md`](server/RUNBOOK.md) to deploy.
 - Never commit passwords, the RCON password, or Tailscale keys. They are

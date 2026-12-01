@@ -154,6 +154,7 @@ builder runs it.
 | [`examples/cogent/`](examples/cogent/) | `policy.js`: an example daemon policy that keeps a cogent's player in the world and talking |
 | [`local/`](local/) | Docker Compose file for a local copy of the server |
 | [`server/`](server/) | Install script, config, and [runbook](server/RUNBOOK.md) for the live server |
+| [`evals/`](evals/) | Eval host: runs Softmax's evals of a cogent on a private copy of the server, with its own [deployment](evals/deploy/) |
 | [`coworld/`](coworld/) | Softmax Coworld manifest and its placeholder episode |
 | [`client/`](client/) | Private submodule: the Minecraft client for people, with Softmax sign-in |
 | [`CHANGELOG.md`](CHANGELOG.md) | Server version and rule changes |
