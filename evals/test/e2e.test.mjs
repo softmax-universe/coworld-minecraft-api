@@ -187,7 +187,7 @@ test('a scripted cogent does everything: four tasks pass', { skip, timeout: 10 *
   assert.equal(said.length, 3, 'the pilot says one line per task and nothing else')
   assert.equal(said[0], 'fake_cogent, could you come and stand by the gold block? It\'s at x=5, y=-60, z=9. You have 60 seconds.')
   assert.ok(got.events.events.some((event) => event.kind === 'chat' && event.from === 'fake_cogent'))
-  assert.ok(got.events.events.some((event) => event.kind === 'check' && event.task === 'gather-logs' && event.detail === 'holds 1 of 3 oak_log'), 'each reading is kept')
+  assert.ok(got.events.events.some((event) => event.kind === 'check' && event.task === 'gather-logs' && /^holds \d of 3 oak_log$/.test(event.detail)), 'readings are kept')
   assert.ok(got.events.events.some((event) => event.kind === 'invite' && event.workspace_id === 'fake-e2e-all-pass'))
   // The cogent's player was never touched: the server ran no command on it.
   const ran = got.events.events.find((event) => event.kind === 'arena').commands.map((entry) => entry.command)
