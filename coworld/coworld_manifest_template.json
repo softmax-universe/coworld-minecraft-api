@@ -135,7 +135,7 @@
         }
       }
     },
-    "timeout_minutes": 45,
+    "timeout_minutes": 30,
     "files": ["results.json", "pilot.packets.txt", "events.json"],
     "public_address": true
   }

@@ -77,7 +77,7 @@ function readConfig () {
     pollMs: Number(env.EVAL_POLL_MS || 2000),
     address: `${env.EVAL_PUBLIC_HOST}:${Number(env.EVAL_PUBLIC_PORT || 443)}`,
     inviteCommand: env.EVAL_INVITE_CMD || 'softmax-invite',
-    inviteTimeoutSeconds: Number(env.EVAL_INVITE_TIMEOUT_SECONDS || 600),
+    inviteTimeoutSeconds: Number(env.EVAL_INVITE_TIMEOUT_SECONDS || 180),
     workDir: env.EVAL_WORK_DIR || path.join(os.tmpdir(), 'minecraft-api-eval')
   }
   try {

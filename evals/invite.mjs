@@ -43,7 +43,7 @@ function eachLine (stream, onLine) {
  * @param onStderr called with each line the command prints on standard error
  * @returns {Promise<{ workspaceId: string | undefined, stop: () => Promise<void> }>}
  */
-export function startInvite ({ command, env = process.env, credential, address, pilotName, evalId, message, timeoutSeconds = 600, signal, onStderr = () => {}, log = () => {} }) {
+export function startInvite ({ command, env = process.env, credential, address, pilotName, evalId, message, timeoutSeconds = 180, signal, onStderr = () => {}, log = () => {} }) {
   const { COGENT_CREDENTIAL: _credential, EVAL_UPLOADS: _uploads, ...childEnv } = env
   const child = spawn(command, {
     shell: true,

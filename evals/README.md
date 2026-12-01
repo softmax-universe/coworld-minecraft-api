@@ -58,7 +58,7 @@ How it ends:
 
 - **The cogent never joins:** `join` is `timeout` and the rest are `skipped`.
 - **A later task is not done:** it is `timeout`, and the next task still runs.
-- **The invite command fails** (exits, or prints nothing for 10 minutes)
+- **The invite command fails** (exits, or prints nothing for 3 minutes)
   before the workspace accepts the message, or the eval is stopped before
   then: the top-level `error` is set and
   every task is `skipped`. The same when the server or the pilot does not
@@ -105,7 +105,7 @@ The image's own variables. None is needed in the cluster:
 | `EVAL_MC_HEAP` | `2G` | The server's Java heap. The container needs about 4 GB of memory in all |
 | `EVAL_WRAP_UP_SECONDS` | `0` | Stop the tasks this long before `EVAL_DEADLINE`. The platform stops a pod five minutes after the deadline, and stopping and uploading take well under a minute, so nothing is needed |
 | `EVAL_POLL_MS` | `2000` | The time between two readings of a check |
-| `EVAL_INVITE_TIMEOUT_SECONDS` | `600` | How long the invite command has to print its line. Most of it is for a sleeping workspace to wake |
+| `EVAL_INVITE_TIMEOUT_SECONDS` | `180` | How long the invite command has to print its line. Most of it is for a sleeping workspace to wake |
 | `EVAL_WORK_DIR` | `<tmp>/minecraft-api-eval` | The server's files and log, and the files before upload |
 | `EVAL_SERVER_TEMPLATE` | set in the image | A directory of server files made ahead of time. Unset, the files are downloaded once into `EVAL_CACHE_DIR` |
 | `EVAL_CACHE_DIR` | `~/.cache/coworld-minecraft-api/evals` | Where a downloaded template is kept |
