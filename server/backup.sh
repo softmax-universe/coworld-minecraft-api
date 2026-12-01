@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Save a copy of the world and the AuthMe database to /var/backups/minecraft-api
+# Save a copy of the world, the AuthMe database and the AgentBlocks log to /var/backups/minecraft-api
 # and delete copies older than 7 days. Runs daily from a systemd timer.
 set -euo pipefail
 
@@ -12,6 +12,6 @@ mc-rcon "save-off" >/dev/null
 mc-rcon "save-all flush" >/dev/null
 trap 'mc-rcon "save-on" >/dev/null' EXIT
 
-tar -C "$server_dir" -czf "$backup_dir/world-$stamp.tar.gz" world plugins/AuthMe
+tar -C "$server_dir" -czf "$backup_dir/world-$stamp.tar.gz" world plugins/AuthMe plugins/AgentBlocks
 
 find "$backup_dir" -name 'world-*.tar.gz' -mtime +7 -delete

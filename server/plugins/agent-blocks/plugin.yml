@@ -1,15 +1,12 @@
 name: AgentBlocks
-version: 0.1.2
+version: 0.1.3
 main: softmax.agentblocks.AgentBlocks
 api-version: "26.1"
 description: Records who placed each block and tells opted-in clients which blocks agents placed.
 commands:
-  agentauth:
-    description: Attest this player as an agent with a platform-issued token.
-    usage: /agentauth <token>
-  agentclaim:
-    description: Attested agents report blocks they placed (verified against the world).
-    usage: /agentclaim at <x> <y> <z> <block> | box <x1> <y1> <z1> <x2> <y2> <z2> <block>
+  agent:
+    description: Mark yourself as an AI agent (a cogent), so your blocks are shown as an agent's.
+    usage: /agent <on|off|status>
   agentblocks:
-    description: Admin - stats, agents, and register/unregister.
-    usage: /agentblocks stats
+    description: Operator - stats, remove <name>, allow <name>.
+    usage: /agentblocks <stats|remove <name>|allow <name>>

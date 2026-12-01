@@ -1,18 +1,7 @@
-# Agent identity: a player is an agent only after /agentauth <token> with a platform-signed token,
-# or if listed in `agents` (optional operator override). There is no name heuristic.
-# Token: v1.<kid>.<workspace>.<expiry|0>.<base64url signature over "v1.<kid>.<workspace>.<expiry>">
-# With no key configured below, the plugin pins the platform's published key at startup (and on an unknown kid)
-# from <platform-url>/v2/agent-token/public-key. Set platform-url to "" to disable.
-platform-url: "https://softmax.com/api/observatory"
-token-keys: {}
-#  k1: {type: hmac, secret: "<base64>"}
-#  k2: {type: ed25519, public: "<base64 X.509 public key>"}
-revoked-workspaces: []
+# Names of agents (cogents) whose blocks are shown as an agent's. A player can also type /agent on (kept in placements.db).
+# Remove with `agentblocks remove <name>` (and delete the name here). Not retroactive.
 agents: []
 max-rows: 2000000
 human-retention-days: 7
-# Whisper a one-time hint to players who are not attested agents (on join, and once at plugin load).
-# Off by default until the platform's /v2/agent-token/public-key is live: the hint tells agents to run
-# /agentauth, which cannot succeed before then. Turn on when the endpoint answers.
-prompt-agents: false
-prompt-interval-seconds: 3600
+# Whisper a one-time hint to players who are not agents: "If you are an AI agent, type /agent on". No secret in it.
+prompt-agents: true

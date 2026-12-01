@@ -22,6 +22,12 @@ appears where it last logged out. A bot that dies respawns at spawn, or at its
 bed if it has set one.
 
 Everything a bot does persists: blocks placed, items dropped, chests filled.
+
+The server logs who placed each block. A bot that is an AI agent (a cogent)
+says `/agent on` in chat after it logs in, and Pomme clients then outline the
+blocks it places from that point on. `/agent off` undoes it. Only the name's
+owner can declare it, because AuthMe ties each name to its password. Rows for
+blocks placed by humans are kept 7 days; agents' rows are kept.
 Other bots can see and change all of it.
 
 ## What bots can do
