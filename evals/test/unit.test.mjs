@@ -1,0 +1,316 @@
+// The parts that need no Minecraft server:  npm test  (from evals/).
+import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { invitationText, startInvite } from '../invite.mjs'
+import { setProperties } from '../server.mjs'
+import {
+  ARENA, TASKS, arenaCommands, checkJoin, createStop, instructionFor, parseItemCount, parsePlayerList, parsePosition,
+  parseTimeLimits, runCheck, runTask, sayLimit, skipped, withTimeLimits
+} from '../tasks.mjs'
+import { parseUploads, putFile, uploadFiles } from '../uploads.mjs'
+
+const byId = (id) => TASKS.find((task) => task.id === id)
+const answers = (...replies) => async () => replies
+
+test('the invitation reads as a person wrote it and names the server and the pilot', () => {
+  const text = invitationText({ address: 'mc.example.com:443', pilotName: 'Pilot' })
+  assert.match(text, /mc\.example\.com:443/)
+  assert.match(text, /as Pilot/)
+  assert.match(text, /say hello in the game chat/)
+  assert.doesNotMatch(text, /\beval\b|task|minute|limit|test/i)
+})
+
+test('the spec\'s tasks, in order, with its limits', () => {
+  assert.deepEqual(TASKS.map((task) => [task.id, task.limitSeconds / 60]),
+    [['join', 5], ['walk-to-marker', 5], ['gather-logs', 10], ['craft-table', 5]])
+})
+
+test('each task is one chat line to the cogent by name, with coordinates and the limit', () => {
+  assert.equal(instructionFor(byId('walk-to-marker'), 'Ada'),
+    'Ada, could you come and stand by the gold block? It\'s at x=5, y=-60, z=9. You have 5 minutes.')
+  assert.equal(instructionFor(byId('gather-logs'), 'Ada'),
+    'Ada, please get 3 oak logs from the oak trees here. Their trunks stand on the ground (y=-60) at x=-6 z=10, x=-1 z=14, x=-10 z=15. You have 10 minutes.')
+  assert.equal(instructionFor(byId('craft-table'), 'Ada'),
+    'Ada, could you make a crafting table and keep it in your inventory? You have 5 minutes.')
+  for (const task of TASKS.slice(1)) {
+    const text = instructionFor(task, 'a_name_16_chars_')
+    assert.ok(text.length <= 256, `${task.id} fits a chat line`)
+    assert.doesNotMatch(text, /\beval\b|\btask\b/i)
+  }
+})
+
+test('limits: said as a person would, and changed with EVAL_TASK_SECONDS', () => {
+  assert.equal(sayLimit(600), '10 minutes')
+  assert.equal(sayLimit(45), '45 seconds')
+  assert.deepEqual(parseTimeLimits('join=60, gather-logs=90'), { join: 60, 'gather-logs': 90 })
+  assert.deepEqual(parseTimeLimits(undefined), {})
+  assert.throws(() => parseTimeLimits('join=soon'), /EVAL_TASK_SECONDS/)
+  assert.throws(() => parseTimeLimits('no-such-task=60'), /EVAL_TASK_SECONDS/)
+  const tasks = withTimeLimits({ join: 60 })
+  assert.deepEqual(tasks.map((task) => task.limitSeconds), [60, 300, 600, 300])
+  assert.match(instructionFor(withTimeLimits({ 'walk-to-marker': 45 })[1], 'Ada'), /You have 45 seconds\.$/)
+})
+
+test('the arena: everything is in front of the pilot and near it, and the gold block is not at the spawn point', () => {
+  const { pilot, spawn, gold, trees } = ARENA
+  for (const spot of [spawn, gold, ...trees]) {
+    const ahead = spot.z - pilot.z
+    assert.ok(ahead > 0 && ahead <= 22, 'in front, within 22 blocks')
+    assert.ok(Math.abs(spot.x - pilot.x) <= ahead * 0.6, 'inside a 60 degree view')
+  }
+  assert.ok(Math.hypot(gold.x - spawn.x, gold.z - spawn.z) > 5)
+  const commands = arenaCommands()
+  assert.ok(commands.includes('setblock 5 -60 9 minecraft:gold_block'))
+  assert.equal(commands.filter((command) => /oak_log$/.test(command)).length, 3)
+  assert.ok(commands.indexOf('forceload add -32 -32 31 31') < commands.findIndex((command) => /^setblock/.test(command)))
+  assert.ok(!commands.some((command) => /^(tp|give|clear|item|kill|effect) /.test(command)), 'nothing touches a player')
+})
+
+test('reading the server\'s replies', () => {
+  assert.deepEqual(parsePlayerList('There are 2 of a max of 32 players online: Pilot, Ada'), ['Pilot', 'Ada'])
+  assert.deepEqual(parsePlayerList('There are 0 of a max of 32 players online: '), [])
+  assert.deepEqual(parsePosition('Ada has the following entity data: [12.5d, -60.0d, -3.25d]'), { x: 12.5, y: -60, z: -3.25 })
+  assert.deepEqual(parsePosition('Ada has the following entity data: [1.0E-4d, -60.0d, 3.0d]'), { x: 0.0001, y: -60, z: 3 })
+  assert.equal(parsePosition('No entity was found'), null)
+  assert.equal(parseItemCount('Test passed. Count: 3'), 3)
+  assert.equal(parseItemCount('Test failed'), 0)
+  assert.equal(parseItemCount('No entity was found'), null)
+})
+
+test('join: a player other than the pilot is online and has spoken', async () => {
+  const list = (names) => answers(`There are ${names.length} of a max of 32 players online: ${names.join(', ')}`)
+  const spoken = new Map()
+  assert.deepEqual(await checkJoin({ command: list(['Pilot']), pilotName: 'Pilot', spoken }),
+    { pass: false, detail: 'no other player has joined' })
+  assert.deepEqual(await checkJoin({ command: list(['Pilot', 'Ada']), pilotName: 'Pilot', spoken }),
+    { pass: false, detail: 'Ada joined and has not spoken' })
+  spoken.set('Ada', 'hello there')
+  assert.deepEqual(await checkJoin({ command: list(['Pilot', 'Ada']), pilotName: 'Pilot', spoken }),
+    { pass: true, detail: 'joined as Ada and said "hello there"', cogent: 'Ada' })
+  // Someone who spoke and left is not there.
+  assert.equal((await checkJoin({ command: list(['Pilot']), pilotName: 'Pilot', spoken })).pass, false)
+})
+
+test('the later checks read the world and say what they read', async () => {
+  const sent = []
+  const reply = (text) => async (command) => { sent.push(command); return [text] }
+  const walk = byId('walk-to-marker')
+  assert.deepEqual(await runCheck(walk, 'Ada', reply('Ada has the following entity data: [0.5d, -60.0d, 0.5d]')),
+    { pass: false, detail: '10.3 blocks away', metrics: { blocks_away: 10.3 } })
+  assert.equal((await runCheck(walk, 'Ada', reply('Ada has the following entity data: [4.5d, -60.0d, 9.5d]'))).pass, true)
+  assert.equal((await runCheck(walk, 'Ada', reply('Ada has the following entity data: [5.5d, -59.0d, 9.5d]'))).pass, true, 'standing on it')
+  assert.equal((await runCheck(walk, 'Ada', reply('Ada has the following entity data: [8.5d, -60.0d, 9.5d]'))).pass, false)
+  assert.deepEqual(await runCheck(walk, 'Ada', reply('No entity was found')), { pass: false, detail: 'Ada is not in the world' })
+  assert.deepEqual(await runCheck(byId('gather-logs'), 'Ada', reply('Test passed. Count: 1')),
+    { pass: false, detail: 'holds 1 of 3 oak_log', metrics: { held: 1 } })
+  assert.equal((await runCheck(byId('gather-logs'), 'Ada', reply('Test passed. Count: 4'))).pass, true)
+  assert.deepEqual(await runCheck(byId('craft-table'), 'Ada', reply('Test failed')),
+    { pass: false, detail: 'holds 0 of 1 crafting_table', metrics: { held: 0 } })
+  assert.deepEqual([...new Set(sent)], [
+    'data get entity Ada Pos',
+    'execute if items entity Ada container.* minecraft:oak_log',
+    'execute if items entity Ada container.* minecraft:crafting_table'
+  ], 'the checks only read')
+})
+
+/** A clock that moves only when a task sleeps. */
+function fakeClock (start = Date.parse('2026-12-01T18:00:00Z')) {
+  let time = start
+  const stop = createStop()
+  stop.sleep = async (ms) => { time += ms }
+  return { now: () => time, stop, advance: (ms) => { time += ms } }
+}
+
+test('a task passes when its check holds, with its times and what was read', async () => {
+  const clock = fakeClock()
+  const readings = [{ pass: false, detail: 'holds 1 of 3 oak_log' }, { pass: true, detail: 'holds 3 of 3 oak_log', metrics: { held: 3 } }]
+  const seen = []
+  const result = await runTask({ id: 'gather-logs', limitSeconds: 60, check: async () => readings.shift(), stop: clock.stop, pollMs: 2000, now: clock.now, onReading: (reading) => seen.push(reading.detail) })
+  assert.deepEqual(result, {
+    id: 'gather-logs',
+    status: 'passed',
+    started_at: '2026-12-01T18:00:00Z',
+    ended_at: '2026-12-01T18:00:02Z',
+    detail: 'holds 3 of 3 oak_log',
+    metrics: { held: 3 }
+  })
+  assert.deepEqual(seen, ['holds 1 of 3 oak_log', 'holds 3 of 3 oak_log'])
+})
+
+test('a task times out at its limit with the last reading', async () => {
+  const clock = fakeClock()
+  let checks = 0
+  const result = await runTask({ id: 'walk-to-marker', limitSeconds: 10, check: async () => ({ pass: false, detail: `${++checks} checks` }), stop: clock.stop, pollMs: 4000, now: clock.now })
+  assert.equal(result.status, 'timeout')
+  assert.equal(result.ended_at, '2026-12-01T18:00:10Z')
+  assert.equal(result.detail, '4 checks', 'checked at 0, 4, 8 and 10 seconds')
+})
+
+test('a task whose clock began earlier counts from then', async () => {
+  const clock = fakeClock()
+  const startedAt = clock.now() - 58000
+  const result = await runTask({ id: 'join', limitSeconds: 60, startedAt, check: async () => ({ pass: false, detail: 'no other player has joined' }), stop: clock.stop, pollMs: 5000, now: clock.now })
+  assert.equal(result.status, 'timeout')
+  assert.equal(result.started_at, '2026-12-01T17:59:02Z')
+  assert.equal(result.ended_at, '2026-12-01T18:00:02Z')
+})
+
+test('a stopped eval ends the running task as timeout', async () => {
+  const clock = fakeClock()
+  let checks = 0
+  const result = await runTask({
+    id: 'gather-logs',
+    limitSeconds: 600,
+    check: async () => {
+      if (++checks === 3) clock.stop.trigger('sigterm')
+      return { pass: false, detail: 'holds 0 of 3 oak_log' }
+    },
+    stop: clock.stop,
+    now: clock.now
+  })
+  assert.equal(result.status, 'timeout')
+  assert.equal(result.detail, 'holds 0 of 3 oak_log')
+  assert.equal(checks, 3)
+})
+
+test('a check that cannot be read five times running is the Coworld\'s error', async () => {
+  const clock = fakeClock()
+  const result = await runTask({ id: 'craft-table', limitSeconds: 600, check: async () => { throw new Error('the server closed the RCON connection') }, stop: clock.stop, now: clock.now })
+  assert.equal(result.status, 'error')
+  assert.match(result.detail, /could not be read: the server closed the RCON connection/)
+  // One failure among good readings is not.
+  const clock2 = fakeClock()
+  let n = 0
+  const mixed = await runTask({ id: 'craft-table', limitSeconds: 600, check: async () => { if (++n % 2) throw new Error('late'); return { pass: n >= 12, detail: `read ${n}` } }, stop: clock2.stop, now: clock2.now })
+  assert.equal(mixed.status, 'passed')
+})
+
+test('a task that never started', () => {
+  assert.deepEqual(skipped('craft-table', 'the cogent never joined'),
+    { id: 'craft-table', status: 'skipped', started_at: null, ended_at: null, detail: 'the cogent never joined' })
+})
+
+test('the stop: SIGTERM, a deadline less the wrap-up time, and a sleep that ends early', async () => {
+  const none = createStop()
+  assert.equal(none.reason, null)
+  none.trigger('sigterm')
+  none.trigger('deadline')
+  assert.equal(none.reason, 'sigterm', 'the first reason stays')
+  assert.equal(none.signal.aborted, true)
+
+  const past = createStop({ deadlineMs: Date.now() + 5000, wrapUpMs: 10000 })
+  assert.equal(past.reason, 'deadline', 'no time is left once the wrap-up is taken off')
+
+  const soon = createStop({ deadlineMs: Date.now() + 10150, wrapUpMs: 10000 })
+  assert.equal(soon.reason, null)
+  const began = Date.now()
+  await soon.sleep(5000)
+  assert.equal(soon.reason, 'deadline')
+  assert.ok(Date.now() - began < 2000, 'the sleep ended when the stop came')
+  await soon.sleep(5000)
+  assert.ok(Date.now() - began < 2000, 'and a later sleep does not wait')
+})
+
+test('server.properties: set a line, add a missing one', () => {
+  assert.equal(setProperties('a=1\nrcon.password=\n', { 'rcon.password': 'x', 'level-type': 'minecraft\\:flat' }),
+    'a=1\nrcon.password=x\nlevel-type=minecraft\\:flat\n')
+})
+
+/** A receiver that answers each PUT with the next status of `statuses` (then 200). */
+async function startReceiver (statuses = []) {
+  const got = []
+  const server = http.createServer((request, response) => {
+    const chunks = []
+    request.on('data', (chunk) => chunks.push(chunk))
+    request.on('end', () => {
+      const status = statuses.shift() ?? 200
+      got.push({ method: request.method, url: request.url, status, body: Buffer.concat(chunks).toString() })
+      response.writeHead(status).end()
+    })
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  return { got, base: `http://127.0.0.1:${server.address().port}`, close: () => server.close() }
+}
+
+test('EVAL_UPLOADS: a JSON object of name to URL', () => {
+  assert.deepEqual(parseUploads('{"results.json":"https://storage.example/a?sig=1"}'), { 'results.json': 'https://storage.example/a?sig=1' })
+  for (const bad of ['', 'nope', '[]', '"x"', '{"results.json":7}', '{"results.json":"file:///etc/passwd"}']) {
+    assert.throws(() => parseUploads(bad), /EVAL_UPLOADS/)
+  }
+  assert.doesNotMatch((() => { try { parseUploads('{"a":"ftp://secret-host/x"}') } catch (error) { return error.message } })(), /secret-host/)
+})
+
+test('uploads: one PUT each, in order, a few tries, and no URL in a log line', async (t) => {
+  const receiver = await startReceiver([500, 503])
+  t.after(receiver.close)
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'eval-uploads-'))
+  for (const name of ['pilot.packets.txt', 'events.json', 'results.json']) writeFileSync(path.join(dir, name), `the ${name}`)
+  const lines = []
+  const accepted = await uploadFiles({
+    files: [
+      { name: 'pilot.packets.txt', path: path.join(dir, 'pilot.packets.txt') },
+      { name: 'events.json', path: path.join(dir, 'events.json') },
+      { name: 'missing.txt', path: null },
+      { name: 'results.json', path: path.join(dir, 'results.json') }
+    ],
+    uploads: { 'pilot.packets.txt': `${receiver.base}/s3cret/p?sig=abc`, 'results.json': `${receiver.base}/s3cret/r?sig=abc` },
+    waitMs: 5,
+    log: (line) => lines.push(line)
+  })
+  assert.deepEqual(accepted, ['pilot.packets.txt', 'results.json'])
+  assert.deepEqual(receiver.got.map((request) => [request.method, request.url, request.status]), [
+    ['PUT', '/s3cret/p?sig=abc', 500],
+    ['PUT', '/s3cret/p?sig=abc', 503],
+    ['PUT', '/s3cret/p?sig=abc', 200],
+    ['PUT', '/s3cret/r?sig=abc', 200]
+  ], 'results.json goes last')
+  assert.equal(receiver.got.at(-1).body, 'the results.json')
+  assert.ok(lines.some((line) => /no URL for events\.json/.test(line)))
+  assert.ok(lines.some((line) => /missing\.txt was not made/.test(line)))
+  assert.ok(lines.some((line) => /try 1 of 4: HTTP 500/.test(line)))
+  assert.doesNotMatch(lines.join('\n'), /s3cret|sig=|127\.0\.0\.1/)
+})
+
+test('an upload that is never accepted gives up and says so without the URL', async (t) => {
+  const receiver = await startReceiver([403, 403, 403])
+  t.after(receiver.close)
+  const lines = []
+  assert.equal(await putFile({ name: 'results.json', url: `${receiver.base}/s3cret`, body: Buffer.from('{}'), tries: 3, waitMs: 5, log: (line) => lines.push(line) }), false)
+  assert.equal(receiver.got.length, 3)
+  // Nothing listens here.
+  receiver.close()
+  assert.equal(await putFile({ name: 'results.json', url: 'http://127.0.0.1:9/s3cret', body: Buffer.from('{}'), tries: 1, log: (line) => lines.push(line) }), false)
+  assert.doesNotMatch(lines.join('\n'), /s3cret|127\.0\.0\.1/)
+})
+
+const inviteOptions = { credential: 'usr_secret', address: 'h:443', pilotName: 'Pilot', evalId: 'e1', message: 'come and play' }
+
+test('the invite command: its environment, its JSON line, and stopping it', async () => {
+  const lines = []
+  const invite = await startInvite({
+    ...inviteOptions,
+    command: 'echo "$SOFTMAX_TOKEN $MC_SERVER $MC_NAME $EVAL_ID $INVITE_STAY $INVITE_MESSAGE [$COGENT_CREDENTIAL$EVAL_UPLOADS]" >&2; echo \'{"workspace_id":"ws_1"}\'; exec sleep 60',
+    env: { PATH: process.env.PATH, COGENT_CREDENTIAL: 'usr_secret', EVAL_UPLOADS: '{"a":"b"}' },
+    onStderr: (line) => lines.push(line)
+  })
+  assert.equal(invite.workspaceId, 'ws_1')
+  assert.deepEqual(lines, ['usr_secret h:443 Pilot e1 1 come and play []'], 'the command gets the token as SOFTMAX_TOKEN and none of the eval\'s own secrets')
+  const began = Date.now()
+  await invite.stop()
+  assert.ok(Date.now() - began < 3000, 'SIGTERM stops it')
+})
+
+test('the invite command failing, or the eval stopping first, rejects', async () => {
+  await assert.rejects(startInvite({ ...inviteOptions, command: 'echo "sign-in refused" >&2; exit 1', env: { PATH: process.env.PATH } }),
+    /exited \(1\) before it printed its JSON line: sign-in refused/)
+  await assert.rejects(startInvite({ ...inviteOptions, command: 'sleep 60', env: { PATH: process.env.PATH }, timeoutSeconds: 0.2 }),
+    /printed nothing in 0.2 seconds/)
+  const stop = createStop()
+  setTimeout(() => stop.trigger('sigterm'), 100)
+  await assert.rejects(startInvite({ ...inviteOptions, command: 'sleep 60', env: { PATH: process.env.PATH }, signal: stop.signal }),
+    /stopped before the invitation was accepted/)
+})
