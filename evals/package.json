@@ -1,0 +1,22 @@
+{
+  "name": "minecraft-api-evals",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The eval image of the minecraft-api Coworld: runs one cogent eval on a private copy of the server and exits",
+  "type": "module",
+  "scripts": {
+    "start": "node run.mjs",
+    "test": "node --test test/unit.test.mjs",
+    "test:e2e": "node --test test/e2e.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "mcraft-fun-mineflayer": "0.1.23",
+    "mineflayer": "4.39.0"
+  },
+  "overrides": {
+    "minecraft-data": "3.119.0"
+  }
+}
