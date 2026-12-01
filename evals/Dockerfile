@@ -36,15 +36,33 @@ COPY evals/package.json evals/package-lock.json ./
 RUN npm ci --omit=dev
 
 # The Paper server and its plugins, as ../server/fetch.sh downloads them for
-# the live server. The second step makes Paper download and patch the
-# Minecraft server jar now.
+# the live server. Two things are still downloaded when a server first
+# starts: Paper fetches and patches the Minecraft server jar, and AuthMe
+# fetches its libraries from Maven Central into libraries/. So the server is
+# started once here and stopped as soon as it is up, and the world, logs and
+# accounts that start made are deleted again.
 FROM amazoncorretto:25 AS template
 RUN dnf install -y tar gzip && dnf clean all
 COPY server /src/server
-RUN /src/server/fetch.sh /opt/eval/template \
- && cd /opt/eval/template \
- && java -Dpaperclip.patchonly=true -jar paper.jar \
- && touch .ready
+RUN <<'EOF'
+set -eu
+/src/server/fetch.sh /opt/eval/template
+cd /opt/eval/template
+MC_HEAP=1G ./start.sh > /tmp/first-start.log 2>&1 &
+for try in $(seq 450); do
+  if grep -q 'Done (' /tmp/first-start.log || ! kill -0 $! 2>/dev/null; then break; fi
+  sleep 2
+done
+kill $! 2>/dev/null || true
+wait $! || true
+if ! grep -q 'Done (' /tmp/first-start.log || grep -q 'Could not load plugin' /tmp/first-start.log; then
+  tail -80 /tmp/first-start.log
+  exit 1
+fi
+rm -rf world world_nether world_the_end logs plugins/AuthMe/authme.db eula.txt usercache.json
+cp -R /src/server/config/. .
+touch .ready
+EOF
 
 FROM amazoncorretto:25
 RUN echo 'eval:x:10001:10001:eval:/home/eval:/sbin/nologin' >> /etc/passwd \

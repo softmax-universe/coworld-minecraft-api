@@ -68,7 +68,7 @@ How it ends:
   after it.
 - **`SIGTERM`, or `EVAL_DEADLINE`:** the running task
   ends as `timeout`, the rest are `skipped`, and the files are still
-  uploaded. After `SIGTERM` the image exits in about ten seconds.
+  uploaded. After `SIGTERM` the image exits within a few seconds.
 
 The exit code is `0` once `results.json` was accepted by its URL, whatever
 the results say, and `1` when it was not.
@@ -166,7 +166,7 @@ node dev/receiver.mjs eval-files 8765
 
 # In another. Paste the EVAL_UPLOADS line the receiver printed in place of the first line.
 EVAL_UPLOADS='{"pilot.packets.txt":"http://127.0.0.1:8765/pilot.packets.txt","events.json":"http://127.0.0.1:8765/events.json","results.json":"http://127.0.0.1:8765/results.json"}' \
-EVAL_ID=trial-1 COGENT_CREDENTIAL=none EVAL_PUBLIC_HOST=127.0.0.1 EVAL_PUBLIC_PORT=25565 \
+EVAL_ID=trial-1 COGENT_CREDENTIAL=not-a-real-token EVAL_PUBLIC_HOST=127.0.0.1 EVAL_PUBLIC_PORT=25565 \
 EVAL_INVITE_CMD='node dev/fake-invite.mjs' \
 EVAL_TASK_SECONDS='join=120,walk-to-marker=60,gather-logs=120,craft-table=60' \
 EVAL_SERVER_RUNNER=docker \
@@ -182,7 +182,10 @@ https://mcraft.fun to watch it.
 
 The image is for `linux/amd64`. It holds Java 25, Node.js 22, this code and
 its npm packages, the server files, and `softmax-invite`, so an eval
-downloads nothing. Build from the repo root, with the client submodule and
+downloads nothing. The build starts the server once, because a first start
+downloads two things: the Minecraft server jar, which Paper patches, and
+AuthMe's libraries. Outside the image (`EVAL_SERVER_TEMPLATE` unset) the
+libraries are downloaded again at every start. Build from the repo root, with the client submodule and
 its own SteelMC submodule checked out:
 
 ```sh
@@ -199,7 +202,7 @@ The same run inside the image, with the receiver on the host:
 RECEIVER_HOST=host.docker.internal node dev/receiver.mjs eval-files 8765
 docker run --rm --platform linux/amd64 \
   -e EVAL_UPLOADS='<the line the receiver printed>' \
-  -e EVAL_ID=trial-1 -e COGENT_CREDENTIAL=none -e EVAL_PUBLIC_HOST=127.0.0.1 -e EVAL_PUBLIC_PORT=25565 \
+  -e EVAL_ID=trial-1 -e COGENT_CREDENTIAL=not-a-real-token -e EVAL_PUBLIC_HOST=127.0.0.1 -e EVAL_PUBLIC_PORT=25565 \
   -e EVAL_INVITE_CMD='node /app/evals/dev/fake-invite.mjs' \
   -e EVAL_TASK_SECONDS='join=120,walk-to-marker=60,gather-logs=120,craft-table=60' \
   minecraft-api-eval
@@ -221,11 +224,21 @@ printed, uploaded or left on disk.
 
 ## What was checked
 
-On 2026-12-01, on an Apple Silicon Mac with the server in Docker: the unit
-tests, and the end-to-end tests both from a checkout and inside the built
-image (under emulation).
+On 2026-12-01, on an Apple Silicon Mac:
 
-Not checked: a real cogent, the real `softmax-invite` against Softmax, the
-image in the game cluster, and whether minecraft-web-client plays a
-recording of this server's Minecraft version (the spec's first open
-question).
+- `npm test`.
+- `npm run test:e2e` from a checkout, with the server in Docker.
+- The image built for `linux/amd64` under emulation, `softmax-invite`
+  included, and `npm run test:e2e` with `EVAL_E2E_IMAGE` inside it.
+- One eval inside the image with no network at all (`docker run --network
+  none`): the four tasks passed, so an eval needs nothing from outside but
+  Softmax and its upload links. The server still tries three things at
+  start, and goes on when they fail: the AgentBlocks plugin asks
+  softmax.com for a public key, AuthMe looks for a GeoIP database, and
+  Paper checks for a newer version.
+
+Not checked: a real cogent, the real `softmax-invite` against Softmax (in
+the image it was only started, and stopped for want of a token), the image
+in the game cluster, `coworld build` with the manifest's `cogent_eval`
+section, and whether minecraft-web-client plays a recording of this
+server's Minecraft version (the spec's first open question).

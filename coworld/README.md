@@ -39,7 +39,8 @@ image exits when its last task ends.
 - The section needs a `coworld` release whose manifest schema has `cogent_eval`. `coworld` 0.1.69 does not: it
   refuses the template.
 - Building the eval image needs the client submodule: `git submodule update --init --recursive client`. Its first
-  build compiles `softmax-invite` and takes about eight minutes under emulation on Apple Silicon.
+  build compiles `softmax-invite` and starts the server once, and takes about eight minutes under emulation on Apple
+  Silicon.
 
 ## Build, run, certify
 
