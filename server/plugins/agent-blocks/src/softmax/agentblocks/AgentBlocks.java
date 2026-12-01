@@ -2,20 +2,15 @@ package softmax.agentblocks;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.security.*;
-import java.security.spec.X509EncodedKeySpec;
 import java.sql.*;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 
 import io.papermc.paper.event.packet.PlayerChunkLoadEvent;
 import io.papermc.paper.event.packet.PlayerChunkUnloadEvent;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.command.*;
-import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.event.*;
 import org.bukkit.event.block.*;
@@ -51,6 +46,7 @@ public final class AgentBlocks extends JavaPlugin implements Listener {
     final List<String> agentNamesById = Collections.synchronizedList(new ArrayList<>());
     final Map<UUID, Set<Integer>> sentDefs = new ConcurrentHashMap<>();
     int maxRows, humanRetentionDays;
+    final Set<String> removed = ConcurrentHashMap.newKeySet();           // lowercase names an operator removed: /agent on is refused until lifted
     final Set<UUID> hinted = ConcurrentHashMap.newKeySet();               // players already shown the hint since the server started
     boolean promptEnabled;
 
@@ -72,6 +68,8 @@ public final class AgentBlocks extends JavaPlugin implements Listener {
                     + "source INT NOT NULL DEFAULT 0,workspace TEXT,block TEXT NOT NULL,ts INT NOT NULL,PRIMARY KEY(world,x,y,z)) WITHOUT ROWID");
                 s.execute("CREATE INDEX IF NOT EXISTS placements_chunk ON placements(world,cx,cz) WHERE is_agent=1");
                 s.execute("CREATE TABLE IF NOT EXISTS agents(uuid TEXT PRIMARY KEY,name TEXT NOT NULL,ts INT NOT NULL)");
+                s.execute("CREATE TABLE IF NOT EXISTS removed(name TEXT PRIMARY KEY,ts INT NOT NULL)");
+                try (ResultSet r = s.executeQuery("SELECT name FROM removed")) { while (r.next()) removed.add(r.getString(1)); }
                 try (ResultSet r = s.executeQuery("SELECT uuid FROM agents")) { while (r.next()) declared.add(UUID.fromString(r.getString(1))); }
             }
         } catch (SQLException e) { getLogger().severe("db: " + e); getServer().getPluginManager().disablePlugin(this); return; }
@@ -83,26 +81,29 @@ public final class AgentBlocks extends JavaPlugin implements Listener {
 
     @Override public void onDisable() { try { if (db != null) db.close(); } catch (SQLException ignored) {} }
 
-    boolean isAgent(Player p) { return declared.contains(p.getUniqueId()) || agents.contains(p.getName().toLowerCase()); }
+    boolean isAgent(Player p) {
+        String n = p.getName().toLowerCase();
+        return !removed.contains(n) && (declared.contains(p.getUniqueId()) || agents.contains(n));
+    }
     static UUID offlineUuid(String name) { return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8)); }
 
     static long pack(int x, int y, int z) { return ((long) (x & 0x3FFFFFF) << 38) | ((long) (z & 0x3FFFFFF) << 12) | (y & 0xFFF); }
 
     // ---- db ----
-    synchronized void upsert(World w, int x, int y, int z, String player, UUID uuid, boolean agent, int source, String ws, String block) {
-        try (PreparedStatement s = db.prepareStatement("INSERT OR REPLACE INTO placements VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
+    synchronized void upsert(World w, int x, int y, int z, String player, UUID uuid, boolean agent, String block) {
+        try (PreparedStatement s = db.prepareStatement("INSERT OR REPLACE INTO placements(world,x,y,z,cx,cz,player,uuid,is_agent,block,ts) VALUES(?,?,?,?,?,?,?,?,?,?,?)")) {
             s.setString(1, w.getName()); s.setInt(2, x); s.setInt(3, y); s.setInt(4, z); s.setInt(5, x >> 4); s.setInt(6, z >> 4);
-            s.setString(7, player); s.setString(8, uuid.toString()); s.setInt(9, agent ? 1 : 0); s.setInt(10, source);
-            s.setString(11, ws); s.setString(12, block); s.setLong(13, System.currentTimeMillis() / 1000);
+            s.setString(7, player); s.setString(8, uuid.toString()); s.setInt(9, agent ? 1 : 0);
+            s.setString(10, block); s.setLong(11, System.currentTimeMillis() / 1000);
             s.executeUpdate();
         } catch (SQLException e) { getLogger().warning("upsert: " + e); }
     }
 
     /** Row at a position, or null. */
     synchronized Object[] row(String world, int x, int y, int z) {
-        try (PreparedStatement q = db.prepareStatement("SELECT is_agent,source,uuid,player,block FROM placements WHERE world=? AND x=? AND y=? AND z=?")) {
+        try (PreparedStatement q = db.prepareStatement("SELECT is_agent,uuid,player,block FROM placements WHERE world=? AND x=? AND y=? AND z=?")) {
             q.setString(1, world); q.setInt(2, x); q.setInt(3, y); q.setInt(4, z);
-            try (ResultSet r = q.executeQuery()) { return r.next() ? new Object[]{r.getInt(1), r.getInt(2), r.getString(3), r.getString(4), r.getString(5)} : null; }
+            try (ResultSet r = q.executeQuery()) { return r.next() ? new Object[]{r.getInt(1), r.getString(2), r.getString(3), r.getString(4)} : null; }
         } catch (SQLException e) { getLogger().warning("row: " + e); return null; }
     }
 
@@ -139,9 +140,9 @@ public final class AgentBlocks extends JavaPlugin implements Listener {
     }
     byte[] addMsg(long pos, int tag) { return out(o -> { o.writeByte(2); o.writeInt(1); o.writeLong(pos); o.writeInt(tag); }); }
     byte[] removeMsg(long pos) { return out(o -> { o.writeByte(3); o.writeInt(1); o.writeLong(pos); }); }
-    void broadcastAdd(Block b, String name, boolean claimed) {
+    void broadcastAdd(Block b, String name) {
         int id = agentId(name); long pos = pack(b.getX(), b.getY(), b.getZ());
-        for (Player p : b.getWorld().getPlayers()) if (listens(p)) { sendDef(p, id, name); p.sendPluginMessage(this, CHANNEL, addMsg(pos, id << 1 | (claimed ? 1 : 0))); }
+        for (Player p : b.getWorld().getPlayers()) if (listens(p)) { sendDef(p, id, name); p.sendPluginMessage(this, CHANNEL, addMsg(pos, id << 1)); }
     }
     void broadcastRemove(World w, int x, int y, int z) {
         byte[] m = removeMsg(pack(x, y, z));
@@ -152,10 +153,10 @@ public final class AgentBlocks extends JavaPlugin implements Listener {
         if (!listens(p)) return;
         List<long[]> rows = new ArrayList<>(); List<String> names = new ArrayList<>();
         synchronized (this) {
-            try (PreparedStatement q = db.prepareStatement("SELECT x,y,z,player,source FROM placements WHERE world=? AND cx=? AND cz=? AND is_agent=1")) {
+            try (PreparedStatement q = db.prepareStatement("SELECT x,y,z,player FROM placements WHERE world=? AND cx=? AND cz=? AND is_agent=1")) {
                 q.setString(1, w.getName()); q.setInt(2, cx); q.setInt(3, cz);
                 try (ResultSet r = q.executeQuery()) {
-                    while (r.next()) { int id = agentId(r.getString(4)); rows.add(new long[]{pack(r.getInt(1), r.getInt(2), r.getInt(3)), (long) id << 1 | r.getInt(5)}); names.add(r.getString(4)); }
+                    while (r.next()) { int id = agentId(r.getString(4)); rows.add(new long[]{pack(r.getInt(1), r.getInt(2), r.getInt(3)), (long) id << 1}); names.add(r.getString(4)); }
                 }
             } catch (SQLException e) { getLogger().warning("sendChunk: " + e); return; }
         }
@@ -174,8 +175,8 @@ public final class AgentBlocks extends JavaPlugin implements Listener {
     @EventHandler(ignoreCancelled = true, priority = EventPriority.MONITOR)
     public void onPlace(BlockPlaceEvent e) {
         Block b = e.getBlockPlaced(); Player p = e.getPlayer(); boolean agent = isAgent(p);
-        upsert(b.getWorld(), b.getX(), b.getY(), b.getZ(), p.getName(), p.getUniqueId(), agent, 0, null, b.getType().getKey().toString());
-        if (agent) broadcastAdd(b, p.getName(), false); else broadcastRemove(b.getWorld(), b.getX(), b.getY(), b.getZ());
+        upsert(b.getWorld(), b.getX(), b.getY(), b.getZ(), p.getName(), p.getUniqueId(), agent, b.getType().getKey().toString());
+        if (agent) broadcastAdd(b, p.getName()); else broadcastRemove(b.getWorld(), b.getX(), b.getY(), b.getZ());
     }
 
     void removed(Block b) { if (forget(b)) broadcastRemove(b.getWorld(), b.getX(), b.getY(), b.getZ()); }
@@ -198,8 +199,8 @@ public final class AgentBlocks extends JavaPlugin implements Listener {
         for (M m : rows) { forget(m.b()); if ((int) m.r()[0] == 1) broadcastRemove(m.b().getWorld(), m.b().getX(), m.b().getY(), m.b().getZ()); }
         for (M m : rows) {
             Block n = m.b().getRelative(dir); boolean agent = (int) m.r()[0] == 1;
-            upsert(n.getWorld(), n.getX(), n.getY(), n.getZ(), (String) m.r()[3], UUID.fromString((String) m.r()[2]), agent, (int) m.r()[1], null, (String) m.r()[4]);
-            if (agent) broadcastAdd(n, (String) m.r()[3], (int) m.r()[1] == 1);
+            upsert(n.getWorld(), n.getX(), n.getY(), n.getZ(), (String) m.r()[2], UUID.fromString((String) m.r()[1]), agent, (String) m.r()[3]);
+            if (agent) broadcastAdd(n, (String) m.r()[2]);
         }
     }
 
@@ -228,18 +229,34 @@ public final class AgentBlocks extends JavaPlugin implements Listener {
         if (on) declared.add(id); else declared.remove(id);
     }
 
-    /** Operator removal: the name stops being an agent and its rows become ordinary ones; clients drop the outlines. */
+    /** Operator removal, sticky: the name stops being an agent (whatever its case), /agent on is refused until `allow`, and its
+     *  rows become ordinary ones; clients drop the outlines. */
     synchronized int unmark(String name) {
-        agents.remove(name.toLowerCase()); setDeclared(offlineUuid(name), name, false);
-        Player online = getServer().getPlayerExact(name); if (online != null) declared.remove(online.getUniqueId());
+        String n = name.toLowerCase();
+        agents.remove(n); removed.add(n);
         List<Object[]> rows = new ArrayList<>();
-        try (PreparedStatement q = db.prepareStatement("SELECT world,x,y,z FROM placements WHERE is_agent=1 AND lower(player)=lower(?)")) {
-            q.setString(1, name);
+        try (PreparedStatement q = db.prepareStatement("INSERT OR REPLACE INTO removed VALUES(?,?)")) { q.setString(1, n); q.setLong(2, System.currentTimeMillis() / 1000); q.executeUpdate(); }
+        catch (SQLException e) { getLogger().warning("removed: " + e); }
+        try (PreparedStatement q = db.prepareStatement("SELECT uuid FROM agents WHERE lower(name)=?")) {
+            q.setString(1, n);
+            try (ResultSet r = q.executeQuery()) { while (r.next()) declared.remove(UUID.fromString(r.getString(1))); }
+        } catch (SQLException e) { getLogger().warning("unmark: " + e); }
+        try (PreparedStatement q = db.prepareStatement("DELETE FROM agents WHERE lower(name)=?")) { q.setString(1, n); q.executeUpdate(); }
+        catch (SQLException e) { getLogger().warning("unmark: " + e); }
+        try (PreparedStatement q = db.prepareStatement("SELECT world,x,y,z FROM placements WHERE is_agent=1 AND lower(player)=?")) {
+            q.setString(1, n);
             try (ResultSet r = q.executeQuery()) { while (r.next()) rows.add(new Object[]{r.getString(1), r.getInt(2), r.getInt(3), r.getInt(4)}); }
-            try (PreparedStatement u = db.prepareStatement("UPDATE placements SET is_agent=0 WHERE is_agent=1 AND lower(player)=lower(?)")) { u.setString(1, name); u.executeUpdate(); }
+            try (PreparedStatement u = db.prepareStatement("UPDATE placements SET is_agent=0 WHERE is_agent=1 AND lower(player)=?")) { u.setString(1, n); u.executeUpdate(); }
         } catch (SQLException e) { getLogger().warning("unmark: " + e); }
         for (Object[] r : rows) { World w = getServer().getWorld((String) r[0]); if (w != null) broadcastRemove(w, (int) r[1], (int) r[2], (int) r[3]); }
         return rows.size();
+    }
+
+    /** Lifts a removal: the name may declare itself (or be listed) again. */
+    synchronized void allow(String name) {
+        removed.remove(name.toLowerCase());
+        try (PreparedStatement q = db.prepareStatement("DELETE FROM removed WHERE name=?")) { q.setString(1, name.toLowerCase()); q.executeUpdate(); }
+        catch (SQLException e) { getLogger().warning("allow: " + e); }
     }
 
     @Override public boolean onCommand(CommandSender s, Command c, String l, String[] a) {
@@ -247,7 +264,7 @@ public final class AgentBlocks extends JavaPlugin implements Listener {
             if (!(s instanceof Player p)) return false;
             String arg = a.length == 0 ? "status" : a[0].toLowerCase();
             switch (arg) {
-                case "on" -> { setDeclared(p.getUniqueId(), p.getName(), true); getLogger().info(p.getName() + " declared as an agent"); s.sendMessage("You are marked as an agent: blocks you place from now on are shown as an agent's. /agent off undoes it."); }
+                case "on" -> { if (removed.contains(p.getName().toLowerCase())) { s.sendMessage("An operator removed your agent marking, so /agent on is refused. Ask an operator to lift it."); break; } setDeclared(p.getUniqueId(), p.getName(), true); getLogger().info(p.getName() + " declared as an agent"); s.sendMessage("You are marked as an agent: blocks you place from now on are shown as an agent's. /agent off undoes it."); }
                 case "off" -> { setDeclared(p.getUniqueId(), p.getName(), false); s.sendMessage(agents.contains(p.getName().toLowerCase()) ? "You are still listed by the operator." : "You are no longer marked as an agent."); }
                 default -> s.sendMessage(isAgent(p) ? "You are marked as an agent." : "You are not marked as an agent. If you are an AI agent, type /agent on.");
             }
@@ -262,6 +279,7 @@ public final class AgentBlocks extends JavaPlugin implements Listener {
             } catch (SQLException e) { s.sendMessage("err " + e); }
             return true;
         }
+        if (a.length == 2 && a[0].equals("allow")) { allow(a[1]); s.sendMessage(a[1] + " may declare itself again."); return true; }
         if (a.length == 2 && a[0].equals("remove")) {
             int n = unmark(a[1]); s.sendMessage(a[1] + " removed; " + n + " blocks are ordinary again" + (getConfig().getStringList("agents").stream().anyMatch(x -> x.equalsIgnoreCase(a[1])) ? " (also delete it from config.yml agents:, or it returns on restart)" : "")); return true;
         }

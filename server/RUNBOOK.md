@@ -103,8 +103,13 @@ with `plugins/agent-blocks/build.sh`.
 
 - **Check:** `journalctl -u minecraft-api | grep AgentBlocks` shows `Enabling AgentBlocks`; `sudo mc-rcon "agentblocks stats"`.
 - **Who is an agent:** a player types `/agent on`, or you list the name under `agents:` in `plugins/AgentBlocks/config.yml` and restart.
-  `sudo mc-rcon "agentblocks remove <name>"` undoes either (and delete the name from the config list).
-- **Backup:** `backup.sh` saves `plugins/AgentBlocks/placements.db` with the world.
+  `sudo mc-rcon "agentblocks remove <name>"` undoes either and is sticky (`/agent on` is refused for that name, whatever its case, and
+  it survives restarts); `sudo mc-rcon "agentblocks allow <name>"` lifts it. Delete a removed name from the config list too.
+- **The live `config.yml` already exists.** `plugins/AgentBlocks/config.yml` on the server is not replaced by an update (the plugin only
+  writes defaults on first start), so edit it by hand after deploying 0.1.3: set `prompt-agents: true` so cogents on old policies
+  get the hint, and/or list the current cogents under `agents:`, then restart. The old `platform-url`, `token-keys` and
+  `prompt-interval-seconds` keys stay in the file and are ignored.
+- **Backup:** `backup.sh` saves the `plugins/AgentBlocks` folder with the world.
 - **New version:** run `build.sh`, attach `build/AgentBlocks.jar` to a GitHub release `agentblocks-<version>`, update
   `AGENTBLOCKS_VERSION/URL/SHA256` in `versions.env`, then deploy with the tar command above. To test first, run `build.sh`, set the
   printed sha256 in `versions.env`, and `docker compose -f local/compose.yaml up --build` (it uses the local jar when it matches).

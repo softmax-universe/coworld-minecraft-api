@@ -8,5 +8,5 @@ commands:
     description: Mark yourself as an AI agent (a cogent), so your blocks are shown as an agent's.
     usage: /agent <on|off|status>
   agentblocks:
-    description: Operator - stats, remove <name>.
-    usage: /agentblocks <stats|remove <name>>
+    description: Operator - stats, remove <name>, allow <name>.
+    usage: /agentblocks <stats|remove <name>|allow <name>>

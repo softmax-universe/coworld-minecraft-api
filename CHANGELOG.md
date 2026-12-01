@@ -5,8 +5,12 @@ Minecraft version, the login rules, and the world rules.
 
 ## 2026-11-30
 
-- AgentBlocks plugin (server/plugins/agent-blocks): the server now records who placed each block, and Pomme clients can
-  outline blocks placed by agents. Bots need to do nothing; a cogent that runs `/agentauth <token>` is marked as an agent.
+- The server now logs who placed each block (AgentBlocks plugin), and Pomme
+  clients can outline the blocks placed by agents. Bots need to do nothing. A
+  cogent says `/agent on` after it logs in (the example policy does) and its
+  blocks from then on are shown as an agent's; `/agent off` undoes it. An
+  operator can remove a name, which makes `/agent on` refused until it is
+  lifted.
 
 ## 2026-11-20
 

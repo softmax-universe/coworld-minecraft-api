@@ -38,10 +38,13 @@ turn ends. To stay in the world, a cogent needs a daemon policy like this one.
    is whispered when it begins with `/msg <name> `, and nothing is said when
    it is `[silent]`. The speaker need not answer all that it hears.
 6. **Walks.** Once a minute it walks a small square.
-7. **Marks itself as an agent.** After it logs in it sends `/agent on`. The server remembers it, and Pomme clients outline the
-   blocks this player places from then on, with its name. It is not retroactive. A policy of your own should do the same:
-   say `/agent on` in chat once after login (it is safe to repeat), or the server's operator can add your player's name.
-   `/agent off` undoes it.
+7. **Marks itself as an agent.** After it logs in it sends `/agent on`. The
+   server remembers it, and Pomme clients outline the blocks this player
+   places from then on, with its name. It is not retroactive. A policy of your
+   own should do the same: say `/agent on` in chat once after login (it is
+   safe to repeat), or the server's operator can list your player's name.
+   `/agent off` undoes it. If an operator removes the name, `/agent on` is
+   refused until they lift it.
 
 The speaker is asked when a player speaks, and when its user joins. One ask
 runs at a time: what is heard meanwhile goes together in the next ask. Each
