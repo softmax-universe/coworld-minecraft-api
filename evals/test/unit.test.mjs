@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { invitationText, startInvite } from '../invite.mjs'
+import { loginStep } from '../players.mjs'
 import { setProperties } from '../server.mjs'
 import {
   ARENA, TASKS, arenaCommands, checkJoin, createStop, instructionFor, parseItemCount, parsePlayerList, parsePosition,
@@ -313,4 +314,19 @@ test('the invite command failing, or the eval stopping first, rejects', async ()
   setTimeout(() => stop.trigger('sigterm'), 100)
   await assert.rejects(startInvite({ ...inviteOptions, command: 'sleep 60', env: { PATH: process.env.PATH }, signal: stop.signal }),
     /stopped before the invitation was accepted/)
+})
+
+test('logging in: register once, and /login when the server lost the race with its own registration', () => {
+  const run = (lines) => {
+    const state = { registered: false, sentRegister: false }
+    return lines.map((line) => loginStep(state, line, 'pw'))
+  }
+  const REGISTER = 'Please, register to the server with the command: /register <password> <ConfirmPassword>'
+  assert.deepEqual(run(['Pilot joined the game', REGISTER, REGISTER, 'Successfully registered!', 'Successful login!']),
+    [{}, { say: '/register pw pw' }, {}, {}, { done: true }])
+  // What the server sent once, in the image under emulation.
+  assert.deepEqual(run([REGISTER, 'Successfully registered!', 'This user isn\'t registered!', REGISTER, 'Successful login!']),
+    [{ say: '/register pw pw' }, {}, {}, { say: '/login pw' }, { done: true }])
+  assert.deepEqual(run(['Please, login with the command: /login <password>', 'Successful login!']),
+    [{ say: '/login pw' }, { done: true }])
 })

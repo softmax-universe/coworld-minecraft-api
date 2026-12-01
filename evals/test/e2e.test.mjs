@@ -219,6 +219,7 @@ test('SIGTERM in the middle of a task: the results still arrive, and the server 
   assert.deepEqual(statuses(got), [['join', 'passed'], ['walk-to-marker', 'timeout'], ['gather-logs', 'skipped'], ['craft-table', 'skipped']], got.output)
   assert.match(got.results.tasks[1].detail, /^\d+\.\d blocks away$/)
   assert.equal(got.results.tasks[2].detail, 'the eval was stopped (SIGTERM)')
+  t.diagnostic(`exited ${got.secondsAfterSigterm.toFixed(1)} seconds after SIGTERM`)
   assert.ok(got.secondsAfterSigterm < 25, `it exited ${got.secondsAfterSigterm} seconds after SIGTERM, inside Kubernetes' 30`)
   await checkServerIsGone(got)
 })

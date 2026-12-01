@@ -234,8 +234,8 @@ export function skipped (id, detail) {
 }
 
 /**
- * The eval's stop: SIGTERM, or the deadline less the time it takes to stop
- * everything and upload. `reason` is null until then, and 'sigterm' or
+ * The eval's stop: SIGTERM, or the deadline (less `wrapUpMs`, for a platform
+ * that kills at the deadline itself). `reason` is null until then, and 'sigterm' or
  * 'deadline' after. `sleep(ms)` resolves early when the stop comes.
  * @param deadlineMs the deadline as a time in milliseconds, or null for none
  */

@@ -44,6 +44,32 @@ function recorderPlugin (bot) {
 }
 
 /**
+ * What a player does about one line from the server while it logs in.
+ *
+ * "Successfully registered!" is not the end: the server then logs the player
+ * in by itself, and only "Successful login!" says that it has. On a slow
+ * machine that login can come before the registration is stored. The server
+ * then says "This user isn't registered!" and goes on asking for /register,
+ * though the name is registered now and /login is what it takes. So once
+ * registered, every further prompt is answered with /login.
+ * @param state { registered, sentRegister }, changed here
+ * @returns {{ done?: boolean, say?: string }}
+ */
+export function loginStep (state, text, password) {
+  if (/successful login/i.test(text)) return { done: true }
+  if (/successfully registered/i.test(text)) {
+    state.registered = true
+    return {}
+  }
+  if (text.includes('/login') || (state.registered && text.includes('/register'))) return { say: `/login ${password}` }
+  if (text.includes('/register') && !state.sentRegister) {
+    state.sentRegister = true
+    return { say: `/register ${password} ${password}` }
+  }
+  return {}
+}
+
+/**
  * Join, register, and resolve with the bot once it is logged in.
  * @param onLine called with (text, position) for every line the server sends
  */
@@ -57,17 +83,16 @@ export function joinPlayer ({ host = '127.0.0.1', port, username, password, onLi
       bot.end()
       reject(new Error(`${username} did not log in within ${timeoutMs / 1000} seconds`))
     }, timeoutMs)
+    const login = { registered: false, sentRegister: false }
     bot.on('messagestr', (text, position) => {
       onLine(text, position)
       if (loggedIn) return
-      if (/successfully registered|successful login/i.test(text)) {
+      const step = loginStep(login, text, password)
+      if (step.say) bot.chat(step.say)
+      if (step.done) {
         loggedIn = true
         clearTimeout(timer)
         resolve(bot)
-      } else if (text.includes('/register')) {
-        bot.chat(`/register ${password} ${password}`)
-      } else if (text.includes('/login')) {
-        bot.chat(`/login ${password}`)
       }
     })
     bot.on('error', (error) => {

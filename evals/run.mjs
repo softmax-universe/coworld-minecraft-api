@@ -72,7 +72,8 @@ function readConfig () {
   }
   const config = {
     deadlineMs,
-    wrapUpMs: Number(env.EVAL_WRAP_UP_SECONDS || 90) * 1000,
+    // The platform stops a pod five minutes after the deadline, which is time enough to stop and upload.
+    wrapUpMs: Number(env.EVAL_WRAP_UP_SECONDS || 0) * 1000,
     pollMs: Number(env.EVAL_POLL_MS || 2000),
     address: `${env.EVAL_PUBLIC_HOST}:${Number(env.EVAL_PUBLIC_PORT || 443)}`,
     inviteCommand: env.EVAL_INVITE_CMD || 'softmax-invite',
@@ -111,7 +112,12 @@ async function runSuite (config) {
     onLine: (text, position) => { if (position !== 'chat' && text.trim()) event('server', { text }) }
   })
   pilot.on('error', (error) => log(`the pilot's client: ${message(error)}`))
-  pilot.on('end', (reason) => log(`the pilot left the server: ${reason}`))
+  // Without the pilot nothing can be said or heard, so no check counts.
+  let pilotLost = null
+  pilot.on('end', (reason) => {
+    pilotLost = `the pilot lost its connection to the server (${reason})`
+    log(`the pilot left the server: ${reason}`)
+  })
   recording = startRecording(pilot)
   // Who has spoken, in public chat or in a whisper to the pilot.
   const spoken = new Map()
@@ -156,7 +162,10 @@ async function runSuite (config) {
   const runOne = (task, check, startedAt) => runTask({
     id: task.id,
     limitSeconds: task.limitSeconds,
-    check,
+    check: async () => {
+      if (pilotLost) throw new Error(pilotLost)
+      return check()
+    },
     stop,
     pollMs: config.pollMs,
     startedAt,

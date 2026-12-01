@@ -63,9 +63,10 @@ How it ends:
   then: the top-level `error` is set and
   every task is `skipped`. The same when the server or the pilot does not
   start, or an environment variable is missing or wrong.
-- **A check cannot be read** five times running (the server broke): that
-  task is `error`.
-- **`SIGTERM`, or `EVAL_DEADLINE` less the wrap-up time:** the running task
+- **A check cannot be read** five times running (the server broke, or the
+  pilot lost its connection): that task is `error`, and so is each task
+  after it.
+- **`SIGTERM`, or `EVAL_DEADLINE`:** the running task
   ends as `timeout`, the rest are `skipped`, and the files are still
   uploaded. After `SIGTERM` the image exits in about ten seconds.
 
@@ -80,7 +81,7 @@ The contract's variables are in the spec's table. This image reads them so:
 | --- | --- |
 | `EVAL_ID` | Required. Given to the invite command, and in log lines |
 | `EVAL_SUITE` | Unset or `tutorial`. Any other name is the top-level `error` |
-| `EVAL_DEADLINE` | Optional. The platform's ceiling, after which it kills the pod. An eval normally ends well before it, when its last task does. If it comes first, the tasks stop `EVAL_WRAP_UP_SECONDS` before it |
+| `EVAL_DEADLINE` | Optional. The platform's ceiling, after which it kills the pod. An eval normally ends well before it, when its last task does. If it comes first, the tasks stop then |
 | `COGENT_CREDENTIAL` | Required. Given to the invite command as `SOFTMAX_TOKEN`, and to nothing else |
 | `EVAL_UPLOADS` | Required. The names are `pilot.packets.txt`, `events.json` and `results.json`. A name with no URL is not uploaded, and a log line says so |
 | `EVAL_PUBLIC_HOST` | Required. The cogent is told to join `EVAL_PUBLIC_HOST:443` |
@@ -102,7 +103,7 @@ The image's own variables. None is needed in the cluster:
 | `EVAL_PUBLIC_PORT` | `443` | The port the cogent is told. For runs with no load balancer |
 | `EVAL_MC_PORT`, `EVAL_RCON_PORT` | `25565`, `25575` | The server's ports. RCON is for this process only |
 | `EVAL_MC_HEAP` | `2G` | The server's Java heap. The container needs about 4 GB of memory in all |
-| `EVAL_WRAP_UP_SECONDS` | `90` | How long before `EVAL_DEADLINE` the tasks stop, to leave time to stop everything and upload |
+| `EVAL_WRAP_UP_SECONDS` | `0` | Stop the tasks this long before `EVAL_DEADLINE`. The platform stops a pod five minutes after the deadline, and stopping and uploading take well under a minute, so nothing is needed |
 | `EVAL_POLL_MS` | `2000` | The time between two readings of a check |
 | `EVAL_INVITE_TIMEOUT_SECONDS` | `600` | How long the invite command has to print its line. Most of it is for a sleeping workspace to wake |
 | `EVAL_WORK_DIR` | `<tmp>/minecraft-api-eval` | The server's files and log, and the files before upload |
