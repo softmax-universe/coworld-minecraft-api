@@ -1,0 +1,27 @@
+{
+  "name": "minecraft-api-evals",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Eval host for the minecraft-api Coworld: runs Softmax's cogent evals on a private copy of the server",
+  "type": "module",
+  "scripts": {
+    "start": "node host.mjs",
+    "test": "node --test test/unit.test.mjs",
+    "test:e2e": "node --test test/e2e.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "mcraft-fun-mineflayer": "0.1.23",
+    "mineflayer": "4.39.0"
+  },
+  "overrides": {
+    "minecraft-data": "3.119.0"
+  },
+  "standard": {
+    "ignore": [
+      "softmax-eval-host.mjs"
+    ]
+  }
+}
