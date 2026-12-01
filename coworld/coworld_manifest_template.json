@@ -121,5 +121,22 @@
         "player_id": "info-reader"
       }
     ]
+  },
+  "cogent_eval": {
+    "runnable": {
+      "type": "eval",
+      "image": "{{MINECRAFT_API_EVAL_IMAGE}}",
+      "run": ["node", "/app/evals/run.mjs"],
+      "source_url": "https://github.com/softmax-universe/coworld-minecraft-api/tree/main/evals",
+      "resources": {
+        "requests": {
+          "cpu": "2",
+          "memory": "4Gi"
+        }
+      }
+    },
+    "timeout_minutes": 45,
+    "files": ["results.json", "pilot.packets.txt", "events.json"],
+    "public_address": true
   }
 }

@@ -20,13 +20,26 @@ Scores say nothing about Minecraft skill.
 | File | Purpose |
 | --- | --- |
 | `coworld_manifest_template.json` | Manifest template: schemas, protocol and readme text, the `info` variant, the certification fixture. |
-| `compose.yaml` | One service, `minecraft-api`, which fills the `{{MINECRAFT_API_IMAGE}}` placeholder. Built for `linux/amd64`, the platform hosted episodes run on. |
+| `compose.yaml` | Two services, both built for `linux/amd64`. `minecraft-api` fills the `{{MINECRAFT_API_IMAGE}}` placeholder from this directory. `minecraft-api-eval` fills `{{MINECRAFT_API_EVAL_IMAGE}}` with the eval image, built from the repository root with [`../evals/Dockerfile`](../evals/Dockerfile). |
 | `Dockerfile` | One image for both roles (game and player). |
 | `game/server.py` | The placeholder game. Synchronous `websockets` server. |
 | `player/player.py` | The bundled `info-reader` player. |
 | `server.json` | Copy of the repository-root `server.json`, so the image build needs only this directory. Keep the two identical. |
 
 The player and global protocols are written inline in the manifest template (`game.protocols`).
+
+## The eval
+
+The manifest's `cogent_eval` section declares the eval of a fresh cogent that this Coworld offers: the eval image
+([`../evals/`](../evals/README.md)), the files it may upload, a ceiling of 45 minutes, and `public_address: true`,
+because the cogent's player connects in to the eval's own server. The image listens for Minecraft on port 25565. An
+eval runs up to 10 minutes for the cogent's workspace to accept the invitation and up to 25 minutes of tasks; the
+image exits when its last task ends.
+
+- The section needs a `coworld` release whose manifest schema has `cogent_eval`. `coworld` 0.1.69 does not: it
+  refuses the template.
+- Building the eval image needs the client submodule: `git submodule update --init --recursive client`. Its first
+  build compiles `softmax-invite` and takes about eight minutes under emulation on Apple Silicon.
 
 ## Build, run, certify
 
