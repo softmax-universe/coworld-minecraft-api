@@ -1,0 +1,29 @@
+[Unit]
+Description=minecraft-api eval host (Softmax cogent evals)
+After=network-online.target nftables.service
+Wants=network-online.target
+
+[Service]
+User=mceval
+Group=mceval
+WorkingDirectory=/opt/minecraft-api-evals/evals
+# SOFTMAX_EVAL_KEY, EVAL_MC_PUBLIC_HOST and any other setting: see evals/README.md.
+EnvironmentFile=/etc/minecraft-api-evals.env
+Environment=EVAL_SERVER_RUNNER=java
+Environment=EVAL_SERVER_DIR=/var/lib/minecraft-api-evals
+# The invite command (softmax-invite) is looked up on this path.
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/minecraft-api-evals/node /opt/minecraft-api-evals/evals/host.mjs
+# On stop the host cancels the running eval, which stops the eval's Paper
+# server and the invite command. systemd then kills whatever is left.
+KillMode=control-group
+TimeoutStopSec=120
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

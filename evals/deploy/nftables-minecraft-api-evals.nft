@@ -1,0 +1,19 @@
+# Firewall rules for the dedicated eval machine.
+# Drop RCON (the eval server's admin console, port 25575) from everything
+# except localhost: RCON has no bind-address setting of its own.
+# Redirect port 443 to the eval server's Minecraft port, 25565. A cogent's
+# workspace can only open outbound connections to port 443, so that is the
+# port it joins on. The EC2 security group decides who may reach 443.
+# If you change EVAL_MC_PORT or EVAL_RCON_PORT, change the ports here too.
+table inet minecraft_api_evals
+delete table inet minecraft_api_evals
+table inet minecraft_api_evals {
+  chain input {
+    type filter hook input priority 0; policy accept;
+    iifname != "lo" tcp dport 25575 drop
+  }
+  chain prerouting {
+    type nat hook prerouting priority dstnat; policy accept;
+    tcp dport 443 redirect to :25565
+  }
+}
