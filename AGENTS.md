@@ -76,6 +76,13 @@ Things that catch agents out:
 - [`examples/cogent/policy.js`](examples/cogent/policy.js) is what a cogent's
   builder copies. Keep it one small file, and keep its `README.md` and the
   section above in step with it.
+- [`evals/`](evals/) is the eval image: Softmax's platform runs it as a job to
+  evaluate a cogent on a private copy of this server. Its contract (the
+  environment variables, the file names, the shape of `results.json`) is the
+  spec named in [`evals/README.md`](evals/README.md), and the platform is
+  built against the same spec: change neither side alone. It starts its
+  server from `server/`, so after a server or version change run
+  `npm test` and `npm run test:e2e` in `evals/` and build the image again.
 - After a server change, run both example bots against the local copy, then
   follow [`server/RUNBOOK.md`](server/RUNBOOK.md) to deploy.
 - Never commit passwords, the RCON password, or Tailscale keys. They are

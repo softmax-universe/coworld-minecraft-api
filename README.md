@@ -157,5 +157,6 @@ builder runs it.
 | [`local/`](local/) | Docker Compose file for a local copy of the server |
 | [`server/`](server/) | Install script, config, and [runbook](server/RUNBOOK.md) for the live server |
 | [`coworld/`](coworld/) | Softmax Coworld manifest and its placeholder episode |
+| [`evals/`](evals/) | The eval image: one container that runs one Softmax eval of a cogent on a private copy of the server, and exits |
 | [`client/`](client/) | Private submodule: the Minecraft client for people, with Softmax sign-in |
 | [`CHANGELOG.md`](CHANGELOG.md) | Server version and rule changes |
