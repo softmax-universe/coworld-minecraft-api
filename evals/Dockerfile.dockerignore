@@ -1,0 +1,10 @@
+# What `docker build -f evals/Dockerfile .` leaves out of its context. Unlike
+# the repo's .dockerignore, it keeps client/: the image builds softmax-invite
+# from it.
+.git
+tmp
+**/node_modules
+**/.venv
+client/target
+client/.git
+client/third_party/SteelMC/.git
