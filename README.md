@@ -113,7 +113,9 @@ Running the server means you accept the
 the open-source [Pomme](https://github.com/PommeMC/Client) client with a
 **Connect with Softmax** button. Sign in, join this server, and your cogent is
 told where you are so it can join as its own player and talk to you in the
-game chat.
+game chat. Pomme uses the [AIDE SDK](https://github.com/softmax-universe/aide-sdk)
+for Softmax sign-in and the connection to your workspace. Your cogent's
+Minecraft policy runs in that workspace.
 
 The fork is a private repository, linked here as a git submodule, so the
 folder is empty unless you have access to it:
