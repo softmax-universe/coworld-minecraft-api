@@ -1,0 +1,56 @@
+# Checks of the eval image (evals/). Each step that downloads or builds has
+# its own time limit, so that a step that hangs fails by name within minutes
+# and not at the job's limit.
+name: eval image
+
+on:
+  pull_request:
+    paths: ['evals/**', 'server/**', '.github/workflows/eval-image.yml']
+  push:
+    branches: [main]
+    paths: ['evals/**', 'server/**', '.github/workflows/eval-image.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: evals
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the npm packages
+        timeout-minutes: 5
+        run: npm ci
+      - name: Run the unit tests
+        timeout-minutes: 5
+        run: npm test
+
+  # The Dockerfile's `template` stage: the server files of an eval. The whole
+  # image is not built here, because softmax-invite comes from the client
+  # submodule, a private repository this workflow has no credential for.
+  template:
+    name: server template builds and starts with no network
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the server template
+        timeout-minutes: 15
+        run: docker build --target template -f evals/Dockerfile -t eval-template .
+      - name: Start the server from the template with no network
+        timeout-minutes: 8
+        run: >
+          docker run --rm --network none -v "$PWD/evals/dev:/check:ro"
+          eval-template bash /check/start-offline.sh

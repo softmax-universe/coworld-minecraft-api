@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Download the libraries AuthMe loads into <server-dir>/libraries, so that
+# the server does not fetch them from Maven Central when it first starts.
+# Every file is pinned by sha256 in authme-libraries.lock. Used by the eval
+# image (evals/Dockerfile), which is built without starting a server.
+#
+# Usage: fetch-libraries.sh <server-dir>
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+libraries="$1/libraries"
+lock="$here/authme-libraries.lock"
+central="${MAVEN_CENTRAL_URL:-https://repo.maven.apache.org/maven2}"
+
+# One curl run for every file, eight at a time.
+requests="$(mktemp)"
+trap 'rm -f "$requests"' EXIT
+grep -v '^#' "$lock" | while read -r _ file; do
+  printf 'url = "%s/%s"\noutput = "%s/%s"\n' "$central" "$file" "$libraries" "$file"
+done > "$requests"
+curl -fsSL --retry 3 --max-time 300 --create-dirs --parallel --parallel-max 8 --config "$requests"
+(cd "$libraries" && grep -v '^#' "$lock" | sha256sum -c --quiet -)
+
+# The server finds its libraries with Maven's resolver, which only trusts a
+# file in libraries/ that the directory's _remote.repositories says came
+# from the repository it would ask: "central".
+grep -v '^#' "$lock" | while read -r _ file; do rm -f "$libraries/$(dirname "$file")/_remote.repositories"; done
+grep -v '^#' "$lock" | while read -r _ file; do
+  echo "$(basename "$file")>central=" >> "$libraries/$(dirname "$file")/_remote.repositories"
+done

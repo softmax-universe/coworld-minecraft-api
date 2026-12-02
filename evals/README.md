@@ -184,11 +184,18 @@ https://mcraft.fun to watch it.
 
 The image is for `linux/amd64`. It holds Java 25, Node.js 22, this code and
 its npm packages, the server files, and `softmax-invite`, so an eval
-downloads nothing. The build starts the server once, because a first start
-downloads two things: the Minecraft server jar, which Paper patches, and
-AuthMe's libraries. Outside the image (`EVAL_SERVER_TEMPLATE` unset) the
-libraries are downloaded again at every start. Build from the repo root, with the client submodule and
-its own SteelMC submodule checked out:
+downloads nothing. No server runs in the build. A server that starts for
+the first time downloads two things, and the build fetches both itself:
+Paper's patch-only mode (`-Dpaperclip.patchonly=true`) downloads and patches
+the Minecraft server jar and exits, and
+[`../server/fetch-libraries.sh`](../server/fetch-libraries.sh) downloads
+AuthMe's libraries, each pinned by sha256 in
+[`../server/authme-libraries.lock`](../server/authme-libraries.lock). When
+you change `AUTHME_VERSION`, start the local server once and make the lock
+again with `server/lock-libraries.sh`. Outside the image
+(`EVAL_SERVER_TEMPLATE` unset) the cached template is made the same way.
+Build from the repo root, with the client submodule and its own SteelMC
+submodule checked out:
 
 ```sh
 git submodule update --init --recursive client
@@ -197,6 +204,19 @@ docker build --platform linux/amd64 -f evals/Dockerfile -t minecraft-api-eval .
 
 `evals/Dockerfile.dockerignore` is this build's ignore file: unlike the
 repo's `.dockerignore`, it keeps `client/`.
+
+To check that an eval's server has every file it needs, start it from the
+image with no network. This takes about a minute and fails if the server
+does not come up or a plugin does not load:
+
+```sh
+docker run --rm --network none --entrypoint bash minecraft-api-eval /app/evals/dev/start-offline.sh
+```
+
+CI (`.github/workflows/eval-image.yml`) runs the unit tests, builds the
+Dockerfile's `template` stage under a 15-minute limit, and runs that check
+on it. It does not build `softmax-invite`: the client repository is private
+and CI has no credential for it.
 
 The same run inside the image, with the receiver on the host:
 

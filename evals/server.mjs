@@ -59,7 +59,7 @@ function runInDocker (config, mounts, workdir, command) {
 /**
  * The directory of server files to copy. Without EVAL_SERVER_TEMPLATE the
  * pinned files are downloaded once into the cache. The cached template's
- * name holds a hash of versions.env and fetch.sh, so a version change makes
+ * name holds a hash of the files that pin them, so a version change makes
  * a new one.
  */
 async function prepareTemplate (config, log) {
@@ -69,8 +69,10 @@ async function prepareTemplate (config, log) {
     }
     return config.template
   }
-  const pinned = await readFile(path.join(REPO_SERVER_DIR, 'versions.env'), 'utf8') +
-    await readFile(path.join(REPO_SERVER_DIR, 'fetch.sh'), 'utf8')
+  let pinned = ''
+  for (const name of ['versions.env', 'fetch.sh', 'fetch-libraries.sh', 'authme-libraries.lock']) {
+    pinned += await readFile(path.join(REPO_SERVER_DIR, name), 'utf8')
+  }
   const key = createHash('sha256').update(pinned).update(config.runner).digest('hex').slice(0, 12)
   const template = path.join(config.cacheDir, `template-${key}`)
   const readyFile = path.join(template, '.ready')
@@ -79,15 +81,19 @@ async function prepareTemplate (config, log) {
   log(`downloading the server files into ${template}`)
   await rm(template, { recursive: true, force: true })
   await mkdir(template, { recursive: true })
-  // The second step makes Paper download and patch the Minecraft server jar
-  // now, so that an eval's server does not do it at every start.
+  // The same three steps as the image's build (Dockerfile, stage `template`).
+  // The last two fetch now what a server would download when it first
+  // starts: the libraries AuthMe loads, and the Minecraft server jar, which
+  // Paper downloads and patches.
   const patchOnly = ['java', '-Dpaperclip.patchonly=true', '-jar', 'paper.jar']
   if (config.runner === 'docker') {
     const mounts = [[REPO_SERVER_DIR, '/src/server:ro'], [template, CONTAINER_DIR]]
     await runInDocker(config, mounts, CONTAINER_DIR, ['/src/server/fetch.sh', CONTAINER_DIR])
+    await runInDocker(config, mounts, CONTAINER_DIR, ['/src/server/fetch-libraries.sh', CONTAINER_DIR])
     await runInDocker(config, mounts, CONTAINER_DIR, patchOnly)
   } else {
     await run('bash', [path.join(REPO_SERVER_DIR, 'fetch.sh'), template])
+    await run('bash', [path.join(REPO_SERVER_DIR, 'fetch-libraries.sh'), template])
     await run(patchOnly[0], patchOnly.slice(1), { cwd: template })
   }
   await writeFile(readyFile, `${new Date().toISOString()}\n`)

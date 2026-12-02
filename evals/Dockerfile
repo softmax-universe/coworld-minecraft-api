@@ -37,41 +37,21 @@ COPY evals/package.json evals/package-lock.json ./
 RUN npm ci --omit=dev
 
 # The Paper server and its plugins, as ../server/fetch.sh downloads them for
-# the live server. Two things are still downloaded when a server first
-# starts: Paper fetches and patches the Minecraft server jar, and AuthMe
-# fetches its libraries from Maven Central into libraries/. So the server is
-# started once here and stopped as soon as it is up, and the world, logs and
-# accounts that start made are deleted again.
+# the live server. A server that starts for the first time downloads two more
+# things, and both are fetched here instead, so no server runs in this build:
+# fetch-libraries.sh downloads the libraries AuthMe loads, pinned in
+# ../server/authme-libraries.lock, and Paper's patch-only mode downloads and
+# patches the Minecraft server jar and exits. evals/dev/start-offline.sh
+# checks the result: it starts the server from this template with no network.
 FROM amazoncorretto:25 AS template
 RUN dnf install -y tar gzip && dnf clean all
 COPY server /src/server
-RUN <<'EOF'
-set -eu
-/src/server/fetch.sh /opt/eval/template
-cd /opt/eval/template
-MC_HEAP=1G ./start.sh > /tmp/first-start.log 2>&1 &
-server=$!
-for try in $(seq 450); do
-  if grep -q 'Done (' /tmp/first-start.log || ! kill -0 $server 2>/dev/null; then break; fi
-  sleep 2
-done
-# Ask the server to stop, then force it: its shutdown can hang (seen when the image is built
-# under emulation), and everything it would save is deleted below anyway.
-kill $server 2>/dev/null || true
-for try in $(seq 30); do
-  kill -0 $server 2>/dev/null || break
-  sleep 2
-done
-kill -9 $server 2>/dev/null || true
-wait $server || true
-if ! grep -q 'Done (' /tmp/first-start.log || grep -q 'Could not load plugin' /tmp/first-start.log; then
-  tail -80 /tmp/first-start.log
-  exit 1
-fi
-rm -rf world world_nether world_the_end logs plugins/AuthMe/authme.db eula.txt usercache.json
-cp -R /src/server/config/. .
-touch .ready
-EOF
+RUN /src/server/fetch.sh /opt/eval/template \
+ && /src/server/fetch-libraries.sh /opt/eval/template
+# The limit fails the build if the patching ever hangs; it takes about a minute.
+RUN cd /opt/eval/template \
+ && timeout 600 java -Dpaperclip.patchonly=true -jar paper.jar \
+ && touch .ready
 
 FROM amazoncorretto:25
 RUN echo 'eval:x:10001:10001:eval:/home/eval:/sbin/nologin' >> /etc/passwd \
@@ -84,7 +64,8 @@ COPY --from=node /app/evals/node_modules /app/evals/node_modules
 COPY evals/package.json evals/*.mjs /app/evals/
 COPY evals/dev /app/evals/dev
 ENV EVAL_SERVER_TEMPLATE=/opt/eval/template
-USER eval
+# By number, so that a pod that must not run as root can check it.
+USER 10001:10001
 WORKDIR /app/evals
 # The eval's Minecraft server. The platform's port 443 points here.
 EXPOSE 25565
