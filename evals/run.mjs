@@ -13,6 +13,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { invitationText, startInvite } from './invite.mjs'
 import { joinPlayer, startRecording } from './players.mjs'
+import { createPresence, secondsOnServer } from './presence.mjs'
+import { trimRecording } from './recording.mjs'
 import { envNumber, serverConfig, startServer } from './server.mjs'
 import {
   ARENA, FLAT_CHECK, SUITE, TASKS, arenaCommands, checkJoin, createStop, instructionFor, isoSeconds,
@@ -128,6 +130,22 @@ async function runSuite (config) {
     log(`the pilot left the server: ${reason}`)
   })
   recording = startRecording(pilot)
+  // Who else is on the server, and when: the pilot's client is told of every
+  // join and leave. Every name is kept, for nobody knows which player is the
+  // cogent's until `join` passes.
+  const presence = createPresence()
+  for (const name of Object.keys(pilot.players)) if (name !== PILOT) presence.joined(name)
+  pilot.on('playerJoined', (player) => { if (player.username !== PILOT) presence.joined(player.username) })
+  pilot.on('playerLeft', (player) => presence.left(player.username))
+  // The recording is shortened for watching, so each task says how long the
+  // cogent's player was on the server while it ran. Before the cogent's
+  // player is known, any player but the pilot counts. With the pilot lost
+  // nothing is heard of joins and leaves, and nothing is said.
+  const timed = (result, taskStartedAt) => {
+    if (pilotLost) return result
+    const seconds = secondsOnServer(presence.stays(cogent ?? undefined), taskStartedAt, Date.now())
+    return { ...result, metrics: { ...result.metrics, seconds_on_server: seconds } }
+  }
   // Who has spoken, in public chat or in a whisper to the pilot.
   const spoken = new Map()
   const heard = (kind) => (from, text) => {
@@ -181,11 +199,11 @@ async function runSuite (config) {
     startedAt,
     onReading: (reading) => event('check', { task: task.id, pass: reading.pass, detail: reading.detail })
   })
-  record(await runOne(join, async () => {
+  record(timed(await runOne(join, async () => {
     const reading = await checkJoin({ command: server.command, pilotName: PILOT, spoken })
     cogent = reading.cogent ?? null
     return reading
-  }, joinStartedAt))
+  }, joinStartedAt), joinStartedAt))
   if (!cogent) return
 
   for (const task of tasks.slice(1)) {
@@ -197,10 +215,10 @@ async function runSuite (config) {
     try {
       pilot.chat(said)
     } catch (error) {
-      record({ id: task.id, status: 'error', started_at: isoSeconds(taskStartedAt), ended_at: isoSeconds(Date.now()), detail: `the pilot could not say the task: ${message(error)}` })
+      record(timed({ id: task.id, status: 'error', started_at: isoSeconds(taskStartedAt), ended_at: isoSeconds(Date.now()), detail: `the pilot could not say the task: ${message(error)}` }, taskStartedAt))
       continue
     }
-    record(await runOne(task, () => runCheck(task, cogent, server.command), taskStartedAt))
+    record(timed(await runOne(task, () => runCheck(task, cogent, server.command), taskStartedAt), taskStartedAt))
   }
 }
 
@@ -256,7 +274,18 @@ async function main () {
       files.push({ name, path: null })
     }
   }
-  if (recording) write('pilot.packets.txt', recording)
+  // The recording is shortened for watching (recording.mjs). A recording is
+  // never worth an eval: if that fails, it is written as it was recorded.
+  const shortened = () => {
+    const text = recording()
+    try {
+      return trimRecording(text)
+    } catch (error) {
+      log(`the recording was not shortened: ${message(error)}`)
+      return text
+    }
+  }
+  if (recording) write('pilot.packets.txt', shortened)
   else files.push({ name: 'pilot.packets.txt', path: null })
   write('events.json', () => jsonText({
     eval_id: evalId,
