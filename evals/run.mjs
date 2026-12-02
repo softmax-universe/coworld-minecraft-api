@@ -13,7 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { invitationText, startInvite } from './invite.mjs'
 import { joinPlayer, startRecording } from './players.mjs'
-import { serverConfig, startServer } from './server.mjs'
+import { envNumber, serverConfig, startServer } from './server.mjs'
 import {
   ARENA, FLAT_CHECK, SUITE, TASKS, arenaCommands, checkJoin, createStop, instructionFor, isoSeconds,
   parseTimeLimits, runCheck, runTask, skipped, stopText, withTimeLimits
@@ -63,6 +63,15 @@ let cogent = null
 function readConfig () {
   const problems = []
   if (uploadsProblem) problems.push(uploadsProblem)
+  else if (!uploads['results.json']) problems.push('EVAL_UPLOADS has no URL for results.json')
+  const number = (name, fallback, lowest) => {
+    try {
+      return envNumber(env, name, fallback, lowest)
+    } catch (error) {
+      problems.push(error.message)
+      return fallback
+    }
+  }
   for (const name of ['EVAL_ID', 'COGENT_CREDENTIAL', 'EVAL_PUBLIC_HOST']) if (!env[name]) problems.push(`${name} is not set`)
   if (results.suite !== SUITE) problems.push(`this image has no suite "${results.suite}": its only suite is ${SUITE}`)
   let deadlineMs = null
@@ -73,11 +82,11 @@ function readConfig () {
   const config = {
     deadlineMs,
     // The platform stops a pod five minutes after the deadline, which is time enough to stop and upload.
-    wrapUpMs: Number(env.EVAL_WRAP_UP_SECONDS || 0) * 1000,
-    pollMs: Number(env.EVAL_POLL_MS || 2000),
-    address: `${env.EVAL_PUBLIC_HOST}:${Number(env.EVAL_PUBLIC_PORT || 443)}`,
+    wrapUpMs: number('EVAL_WRAP_UP_SECONDS', 0, 0) * 1000,
+    pollMs: number('EVAL_POLL_MS', 2000, 100),
+    address: `${env.EVAL_PUBLIC_HOST}:${number('EVAL_PUBLIC_PORT', 443)}`,
     inviteCommand: env.EVAL_INVITE_CMD || 'softmax-invite',
-    inviteTimeoutSeconds: Number(env.EVAL_INVITE_TIMEOUT_SECONDS || 180),
+    inviteTimeoutSeconds: number('EVAL_INVITE_TIMEOUT_SECONDS', 180),
     workDir: env.EVAL_WORK_DIR || path.join(os.tmpdir(), 'minecraft-api-eval')
   }
   try {
@@ -150,6 +159,7 @@ async function runSuite (config) {
     timeoutSeconds: config.inviteTimeoutSeconds,
     signal: stop.signal,
     onStderr: (line) => { log(`invite: ${line}`); event('invite', { stderr: line }) },
+    redact,
     log
   })
   // join's limit counts from here: the cogent's workspace has the message.

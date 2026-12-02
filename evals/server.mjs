@@ -17,6 +17,16 @@ import { settledWithin, sleep } from './wait.mjs'
 const REPO_SERVER_DIR = fileURLToPath(new URL('../server', import.meta.url))
 const CONTAINER_DIR = '/opt/minecraft-api'
 
+/**
+ * A number from the environment. Throws when it is set to something that is
+ * not a number of at least `lowest`: a limit that is not a number is no limit.
+ */
+export function envNumber (env, name, fallback, lowest = 1) {
+  const value = env[name] ? Number(env[name]) : fallback
+  if (!Number.isFinite(value) || value < lowest) throw new Error(`${name} must be a number of at least ${lowest}`)
+  return value
+}
+
 /** The server settings, read from the environment. README.md describes each. */
 export function serverConfig (env = process.env) {
   const runner = env.EVAL_SERVER_RUNNER || 'java'
@@ -25,11 +35,11 @@ export function serverConfig (env = process.env) {
     runner,
     template: env.EVAL_SERVER_TEMPLATE || null,
     cacheDir: env.EVAL_CACHE_DIR || path.join(os.homedir(), '.cache', 'coworld-minecraft-api', 'evals'),
-    mcPort: Number(env.EVAL_MC_PORT || 25565),
-    rconPort: Number(env.EVAL_RCON_PORT || 25575),
+    mcPort: envNumber(env, 'EVAL_MC_PORT', 25565),
+    rconPort: envNumber(env, 'EVAL_RCON_PORT', 25575),
     heap: env.EVAL_MC_HEAP || '2G',
     dockerImage: env.EVAL_DOCKER_IMAGE || 'amazoncorretto:25',
-    startTimeoutSeconds: Number(env.EVAL_SERVER_START_TIMEOUT_SECONDS || 300)
+    startTimeoutSeconds: envNumber(env, 'EVAL_SERVER_START_TIMEOUT_SECONDS', 300)
   }
 }
 

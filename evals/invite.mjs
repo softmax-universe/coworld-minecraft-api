@@ -15,6 +15,7 @@
 // the cogent's workspace has accepted the message, and then stays connected
 // until it is sent SIGTERM. Exiting before that line means it failed.
 import { spawn } from 'node:child_process'
+import { settledWithin } from './wait.mjs'
 
 const KILL_AFTER_MS = 5000
 
@@ -47,9 +48,10 @@ function eachLine (stream, onLine) {
  * @param env the eval's environment. The command gets it without the eval's own secrets
  * @param signal an AbortSignal that gives up the wait
  * @param onStderr called with each line the command prints on standard error
+ * @param redact takes the secrets out of a text. Every line is passed through it whole, before it is cut short
  * @returns {Promise<{ workspaceId: string | undefined, stop: () => Promise<void> }>}
  */
-export function startInvite ({ command, env = process.env, credential, address, pilotName, evalId, message, timeoutSeconds = 180, signal, onStderr = () => {}, log = () => {} }) {
+export function startInvite ({ command, env = process.env, credential, address, pilotName, evalId, message, timeoutSeconds = 180, signal, onStderr = () => {}, redact = (text) => text, stopWaitMs = KILL_AFTER_MS + 5000, log = () => {} }) {
   const { COGENT_CREDENTIAL: _credential, EVAL_UPLOADS: _uploads, ...childEnv } = env
   const child = spawn(command, {
     shell: true,
@@ -83,7 +85,13 @@ export function startInvite ({ command, env = process.env, credential, address, 
     if (exited) return
     kill('SIGTERM')
     const timer = setTimeout(() => kill('SIGKILL'), KILL_AFTER_MS)
-    await exit
+    // The wait has a limit: `close` comes only when the command's output is
+    // closed, and a process it started outside its group can hold that open.
+    if (!await settledWithin(exit, stopWaitMs)) {
+      log('the invite command\'s output was still open after it was killed')
+      child.stdout.destroy()
+      child.stderr.destroy()
+    }
     clearTimeout(timer)
   }
 
@@ -101,7 +109,8 @@ export function startInvite ({ command, env = process.env, credential, address, 
     if (signal?.aborted) fail(new Error('the eval was stopped before the invitation was accepted'))
     signal?.addEventListener('abort', () => fail(new Error('the eval was stopped before the invitation was accepted')), { once: true })
 
-    eachLine(child.stderr, (line) => {
+    eachLine(child.stderr, (whole) => {
+      const line = redact(whole)
       stderrTail.push(line)
       if (stderrTail.length > 5) stderrTail.shift()
       onStderr(line.slice(0, 1000))
@@ -112,7 +121,7 @@ export function startInvite ({ command, env = process.env, credential, address, 
       try {
         answer = JSON.parse(line)
       } catch {
-        return log(`the invite command printed a line that is not JSON: ${line.slice(0, 200)}`)
+        return log(`the invite command printed a line that is not JSON: ${redact(line).slice(0, 200)}`)
       }
       accepted = true
       clearTimeout(timer)

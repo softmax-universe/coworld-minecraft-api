@@ -7,7 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { invitationText, startInvite } from '../invite.mjs'
 import { loginStep } from '../players.mjs'
-import { setProperties } from '../server.mjs'
+import { envNumber, serverConfig, setProperties } from '../server.mjs'
 import {
   ARENA, TASKS, arenaCommands, checkJoin, createStop, instructionFor, parseItemCount, parsePlayerList, parsePosition,
   parseTimeLimits, runCheck, runTask, sayLimit, skipped, withTimeLimits
@@ -316,6 +316,14 @@ test('an upload that is never accepted gives up and says so without the URL', as
   assert.doesNotMatch(lines.join('\n'), /s3cret|127\.0\.0\.1/)
 })
 
+test('a setting that is not a number is refused, not taken as no limit', () => {
+  assert.equal(envNumber({}, 'EVAL_POLL_MS', 2000, 100), 2000)
+  assert.equal(envNumber({ EVAL_POLL_MS: '250' }, 'EVAL_POLL_MS', 2000, 100), 250)
+  assert.throws(() => envNumber({ EVAL_POLL_MS: 'abc' }, 'EVAL_POLL_MS', 2000, 100), /EVAL_POLL_MS must be a number of at least 100/)
+  assert.throws(() => envNumber({ EVAL_POLL_MS: '5' }, 'EVAL_POLL_MS', 2000, 100), /at least 100/)
+  assert.throws(() => serverConfig({ EVAL_SERVER_START_TIMEOUT_SECONDS: 'abc' }), /EVAL_SERVER_START_TIMEOUT_SECONDS must be a number/)
+})
+
 const inviteOptions = { credential: 'usr_secret', address: 'h:443', pilotName: 'Pilot', evalId: 'e1', message: 'come and play' }
 
 test('the invite command: its environment, its JSON line, and stopping it', async () => {
@@ -344,6 +352,34 @@ test('the invite command failing, or the eval stopping first, rejects', async ()
   setTimeout(() => stop.trigger('sigterm'), 100)
   await assert.rejects(startInvite({ ...inviteOptions, command: 'sleep 60', env: { PATH: process.env.PATH }, signal: stop.signal }),
     /stopped before the invitation was accepted/)
+})
+
+test('the invite command: a helper it leaves behind cannot hold the eval up', async () => {
+  // The helper is outside the command's process group and keeps its output open for 20 seconds.
+  const helper = 'node -e "require(\'node:child_process\').spawn(\'sleep\', [\'20\'], { detached: true, stdio: \'inherit\' }).unref()"'
+  const lines = []
+  const began = Date.now()
+  await assert.rejects(startInvite({ ...inviteOptions, command: `${helper}; sleep 60`, env: { PATH: process.env.PATH }, timeoutSeconds: 0.5, stopWaitMs: 500, log: (line) => lines.push(line) }),
+    /printed nothing in 0.5 seconds/)
+  assert.ok(Date.now() - began < 5000, 'it did not wait for the helper')
+  assert.ok(lines.some((line) => /output was still open/.test(line)))
+})
+
+test('the invite command: a secret is taken out of a line before the line is cut', async () => {
+  const secret = 'usr_0123456789'
+  const redact = (text) => text.split(secret).join('[secret]')
+  const lines = []
+  // The secret straddles the 1000th character of the stderr line.
+  await assert.rejects(startInvite({
+    ...inviteOptions,
+    command: `printf '%s${secret}\\n' "$(head -c 995 /dev/zero | tr '\\0' x)" >&2; exit 1`,
+    env: { PATH: process.env.PATH },
+    redact,
+    onStderr: (line) => lines.push(line)
+  }), (error) => !error.message.includes('usr_'))
+  assert.equal(lines.length, 1)
+  assert.equal(lines[0].length, 1000)
+  assert.ok(!lines[0].includes('usr_'), 'no part of the secret is left at the cut')
 })
 
 test('logging in: register once, and /login when the server lost the race with its own registration', () => {
