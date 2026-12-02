@@ -2,11 +2,14 @@
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { invitationText, startInvite } from '../invite.mjs'
 import { loginStep } from '../players.mjs'
+import { createPresence, secondsOnServer } from '../presence.mjs'
+import { trimRecording } from '../recording.mjs'
 import { envNumber, serverConfig, setProperties } from '../server.mjs'
 import {
   ARENA, TASKS, arenaCommands, checkJoin, createStop, instructionFor, parseItemCount, parsePlayerList, parsePosition,
@@ -395,4 +398,107 @@ test('logging in: register once, and /login when the server lost the race with i
     [{ say: '/register pw pw' }, {}, {}, { say: '/login pw' }, { done: true }])
   assert.deepEqual(run(['Please, login with the command: /login <password>', 'Successful login!']),
     [{ say: '/login pw' }, { done: true }])
+})
+
+const HEADER = '{"formatVersion":1,"minecraftVersion":"26.1"}'
+const TIME = '{"age":[0,119],"clockUpdates":[]}'
+/** A `position` packet's JSON, as the recorder writes one. */
+const place = (teleportId, z, pitch = 5) =>
+  JSON.stringify({ teleportId, x: 0.5, y: -60, z, dx: 0, dy: 0, dz: 0, yaw: 0, pitch, flags: 0, onGround: true })
+
+test('a recording is shortened: repeated positions and update_time left out, their time kept, long gaps cut', () => {
+  // [the line as recorded, the line as kept or null when it is left out]
+  const lines = [
+    [HEADER, HEADER],
+    ['', ''],
+    ['S play:login +0 {"entityId":1}', 'S play:login +0 {"entityId":1}'],
+    [`S play:position +0 ${place(1, 0.5, 0)}`, `S play:position +0 ${place(1, 0.5, 0)}`],
+    // The first update_time is kept: it tells a viewer the time of day.
+    [`S play:update_time +1 ${TIME}`, `S play:update_time +1 ${TIME}`],
+    // A changed position is kept. The same place under another teleportId is not.
+    [`S play:position +3 ${place(1, -5.5)}`, `S play:position +3 ${place(1, -5.5)}`],
+    [`S play:position +0 ${place(2, -5.5)}`, null],
+    // Lines that are no packet's are passed on, and take no time with them.
+    ['# a comment', '# a comment'],
+    ['something this does not know', 'something this does not know'],
+    ['S play:rel_entity_move +40 {"entityId":7,"dX":10}', 'S play:rel_entity_move +40 {"entityId":7,"dX":10}'],
+    // 960 + 42 + 300: the time of what is left out goes to the next packet kept.
+    [`S play:position +960 ${place(3, -5.5)}`, null],
+    [`S play:update_time +42 ${TIME}`, null],
+    ['S play:player_chat +300 {"plainMessage":"hello"}', 'S play:player_chat +1302 {"plainMessage":"hello"}'],
+    // 700 + 300 + 1000 + 2 + 10 is more than 1500.
+    [`S play:update_time +700 ${TIME}`, null],
+    [`S play:position +300 ${place(4, -5.5)}`, null],
+    [`S play:update_time +1000 ${TIME}`, null],
+    [`S play:position +2 ${place(5, -5.5)}`, null],
+    ['S play:animation +10 {"entityId":7,"animation":0}', 'S play:animation +1500 {"entityId":7,"animation":0}'],
+    ['S play:entity_look +2000 {"entityId":7}', 'S play:entity_look +1500 {"entityId":7}'],
+    ['S play:entity_look +1500 {"entityId":7}', 'S play:entity_look +1500 {"entityId":7}'],
+    // Only where the player looks changed.
+    [`S play:position +5 ${place(6, -5.5, 6)}`, `S play:position +5 ${place(6, -5.5, 6)}`],
+    // A position that cannot be read is kept, and so is the one after it.
+    ['S play:position +5 {not json', 'S play:position +5 {not json'],
+    [`S play:position +5 ${place(7, -5.5, 6)}`, `S play:position +5 ${place(7, -5.5, 6)}`],
+    [`S play:position +5 ${place(8, -5.5, 6)}`, null],
+    // After a respawn a client waits for a position, wherever it is.
+    ['S play:respawn +5 {"worldState":{}}', 'S play:respawn +10 {"worldState":{}}'],
+    [`S play:position +5 ${place(9, -5.5, 6)}`, `S play:position +5 ${place(9, -5.5, 6)}`],
+    [`S play:position +5 ${place(9, -5.5, 6)}`, null],
+    // What the client sent is not the server's teleport.
+    [`C play:position +7 ${place(9, -5.5, 6)}`, `C play:position +12 ${place(9, -5.5, 6)}`],
+    ['S play:update_time 12:00:00.00 {}', 'S play:update_time 12:00:00.00 {}'],
+    [`S play:update_time +1000 ${TIME}`, null],
+    ['', '']
+  ]
+  const recorded = lines.map(([line]) => line).join('\n')
+  const kept = lines.map(([, line]) => line).filter((line) => line !== null)
+  assert.deepEqual(trimRecording(recorded).split('\n'), kept)
+  // Shortened again, it does not change.
+  assert.equal(trimRecording(kept.join('\n')), kept.join('\n'))
+  assert.equal(trimRecording(`${HEADER}\nS play:login +0 {}\nS play:chat +9000 {}\n`, { maxGapMs: 4000 }),
+    `${HEADER}\nS play:login +0 {}\nS play:chat +4000 {}\n`)
+  // Nothing to read is no reason to throw.
+  for (const text of ['', '\n', 'no header', 'S play:position +1 {}', `${HEADER}\nS play:position +1 null\nS play:position +1 null`]) {
+    assert.equal(trimRecording(text), text)
+  }
+})
+
+test('a shortened recording is still one that minecraft-web-client\'s reader takes', () => {
+  const { parseReplayContents } = createRequire(import.meta.url)('mcraft-fun-mineflayer/build/packetsLogger.js')
+  const recorded = [
+    HEADER, '', 'S play:login +0 {"entityId":1}', `S play:update_time +1 ${TIME}`, `S play:position +3 ${place(1, -5.5)}`,
+    `S play:update_time +1000 ${TIME}`, `S play:position +2 ${place(2, -5.5)}`, 'S play:collect +3000 {"collectedEntityId":9}', ''
+  ].join('\n')
+  const read = parseReplayContents(trimRecording(recorded))
+  assert.deepEqual(read.header, JSON.parse(HEADER))
+  assert.deepEqual(read.packets.map((packet) => [packet.name, packet.diff]), [['login', 0], ['update_time', 1], ['position', 3], ['collect', 1500]])
+  assert.deepEqual(read.packets[2].params, JSON.parse(place(1, -5.5)))
+})
+
+test('seconds on the server: the part of a task\'s window that the stays cover', () => {
+  let time = 0
+  const at = (seconds) => { time = seconds * 1000 }
+  const presence = createPresence({ now: () => time })
+  // Ada joins before the task, leaves and comes back during it, and is still on at its end.
+  at(5); presence.joined('Ada')
+  at(30); presence.left('Ada')
+  at(40); presence.joined('Ada')
+  assert.deepEqual(presence.stays('Ada'), [{ from: 5000, to: 30000 }, { from: 40000, to: null }])
+  assert.equal(secondsOnServer(presence.stays('Ada'), 10000, 70000), 50)
+  assert.equal(secondsOnServer(presence.stays('Ada'), 0, 20000), 15, 'a task she joined in')
+  assert.equal(secondsOnServer(presence.stays('Ada'), 31000, 39000), 0, 'a task she was away for')
+  assert.equal(secondsOnServer(presence.stays('Ada'), 29940, 40250), 0.3, 'to a tenth of a second')
+  assert.equal(secondsOnServer(presence.stays('Grace'), 10000, 70000), 0, 'someone who never came')
+  // Told twice of a join, or of a leave nobody joined for: nothing changes.
+  presence.joined('Ada')
+  presence.left('Grace')
+  assert.equal(presence.stays('Ada').length, 2)
+  assert.deepEqual(presence.stays('Grace'), [])
+  // Everyone's stays, for when nobody knows which player is the cogent's. Time that two were on is counted once.
+  at(20); presence.joined('Grace')
+  at(45); presence.left('Grace')
+  assert.equal(presence.stays().length, 3)
+  assert.equal(secondsOnServer(presence.stays(), 10000, 70000), 60)
+  assert.equal(secondsOnServer(presence.stays(), 10000, 35000), 25)
+  assert.equal(secondsOnServer([], 10000, 70000), 0)
 })

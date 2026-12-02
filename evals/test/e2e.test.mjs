@@ -149,6 +149,10 @@ function checkFiles (got) {
   assert.ok(recording.length > 100000, 'pilot.packets.txt holds a recording')
   assert.equal(typeof JSON.parse(recording.slice(0, recording.indexOf('\n'))).minecraftVersion, 'string', 'it begins with the recorder\'s header')
   assert.match(recording, /\nS play:map_chunk /, 'it holds the world')
+  // It is shortened for watching: the time of day is told once, and no packet waits long.
+  const packets = recording.split('\n').slice(1).filter((line) => /^[SC] /.test(line))
+  assert.ok(packets.filter((line) => line.startsWith('S play:update_time ')).length <= 1, 'one update_time at most')
+  assert.ok(packets.every((line) => Number(/ \+(\d+)/.exec(line)?.[1]) <= 1500), 'no gap is longer than 1.5 seconds')
   assert.equal(got.events.pilot, 'Pilot')
   assert.equal(got.events.events.filter((event) => event.kind === 'task_end').length, 4)
 
@@ -182,6 +186,14 @@ test('a scripted cogent does everything: four tasks pass', { skip, timeout: 10 *
   assert.deepEqual(statuses(got), [['join', 'passed'], ['walk-to-marker', 'passed'], ['gather-logs', 'passed'], ['craft-table', 'passed']], got.output)
   assert.equal(got.results.tasks[0].detail, 'joined as fake_cogent and said "Hello Pilot, I have arrived."')
   assert.match(got.results.tasks[1].detail, /^[0-2]\.\d blocks away$/)
+  // How long the cogent's player was on the server: part of `join`, and all of each later task.
+  const length = (task) => (Date.parse(task.ended_at) - Date.parse(task.started_at)) / 1000
+  const [joined, ...later] = got.results.tasks
+  assert.deepEqual(got.results.tasks.map((task) => Object.keys(task.metrics)),
+    [['seconds_on_server'], ['blocks_away', 'seconds_on_server'], ['held', 'seconds_on_server'], ['held', 'seconds_on_server']])
+  assert.ok(joined.metrics.seconds_on_server > 0 && joined.metrics.seconds_on_server <= length(joined) + 1, JSON.stringify(joined))
+  // A task's times are cut to the second, so its length is known to within one.
+  for (const task of later) assert.ok(Math.abs(task.metrics.seconds_on_server - length(task)) <= 1, JSON.stringify(task))
   assert.equal(got.events.cogent, 'fake_cogent')
   const said = got.events.events.filter((event) => event.kind === 'chat' && event.from === 'Pilot').map((event) => event.text)
   assert.equal(said.length, 3, 'the pilot says one line per task and nothing else')
@@ -208,6 +220,7 @@ test('a cogent that never joins: join times out and the rest are skipped', { ski
   checkFiles(got)
   assert.deepEqual(statuses(got), [['join', 'timeout'], ['walk-to-marker', 'skipped'], ['gather-logs', 'skipped'], ['craft-table', 'skipped']], got.output)
   assert.equal(got.results.tasks[0].detail, 'no other player has joined')
+  assert.deepEqual(got.results.tasks[0].metrics, { seconds_on_server: 0 })
   assert.deepEqual(got.results.tasks[1], { id: 'walk-to-marker', status: 'skipped', started_at: null, ended_at: null, detail: 'the cogent never joined' })
   assert.equal(got.events.cogent, null)
   await checkServerIsGone(got)

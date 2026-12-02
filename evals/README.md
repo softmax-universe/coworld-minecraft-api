@@ -118,8 +118,8 @@ The image's own variables. None is needed in the cluster:
 
 | File | What it holds |
 | --- | --- |
-| `results.json` | The spec's shape: `suite`, `error`, and one entry per task, always all four, in order. A task's `started_at` and `ended_at` are UTC to the second; a `skipped` task has `null` for both, and its `detail` says why. `detail` is what the check last read: `9.4 blocks away`, `holds 1 of 3 oak_log`. `metrics` is `{"blocks_away": 9.4}` or `{"held": 1}` when a check was read |
-| `pilot.packets.txt` | Every packet the server sent the pilot's client, as [mcraft-fun-mineflayer](https://www.npmjs.com/package/mcraft-fun-mineflayer) records them. [minecraft-web-client](https://github.com/zardoy/minecraft-web-client) (https://mcraft.fun) plays such a file back as Minecraft, from where the pilot stood. About 10 MB for the world, and more with each minute |
+| `results.json` | The spec's shape: `suite`, `error`, and one entry per task, always all four, in order. A task's `started_at` and `ended_at` are UTC to the second; a `skipped` task has `null` for both, and its `detail` says why. `detail` is what the check last read: `9.4 blocks away`, `holds 1 of 3 oak_log`. `metrics` is a flat object of numbers: `blocks_away` or `held` when a check was read, and `seconds_on_server` for every task that started, as in `{"blocks_away": 9.4, "seconds_on_server": 57.2}`. `seconds_on_server` is how many seconds of the task, from its start to its end, the cogent's player was connected to the server, to a tenth of a second: `0` when it never came, and less than the task's length when it joined late or left and came back. The pilot's client hears each join and leave. In a `join` that did not pass nobody knows which player is the cogent's, and any player but the pilot counts. A `skipped` task has no `metrics`, and a task that ended after the pilot lost its connection has no `seconds_on_server` |
+| `pilot.packets.txt` | The packets the server sent the pilot's client, as [mcraft-fun-mineflayer](https://www.npmjs.com/package/mcraft-fun-mineflayer) records them, shortened for watching. [minecraft-web-client](https://github.com/zardoy/minecraft-web-client) (https://mcraft.fun) plays such a file back as Minecraft, from where the pilot stood. About 10 MB for the world, and more with each minute. [`recording.mjs`](recording.mjs) shortens it in three ways, and keeps the packets in the order they came. A `position` packet that repeats the last one's x, y, z, yaw and pitch is left out, unless a `respawn` came between them: the recorder writes one a second for a pilot that never moves, and each resets the viewer's camera. Every `update_time` packet but the first is left out: while the cogent thinks, nothing else is sent. And no packet waits more than 1.5 seconds after the one before it, so the minutes a cogent spends thinking play back in moments. So the file does not say how long anything took. The real times are in `events.json`, and in each task's `started_at`, `ended_at` and `seconds_on_server` in `results.json` |
 | `events.json` | `eval_id`, `suite`, `pilot`, `cogent` (the player's name, or `null`), `started_at`, `ended_at`, and `events`: a list of `{at, kind, ...}` in order |
 
 The kinds of event:
@@ -144,6 +144,8 @@ The kinds of event:
 | [`server.mjs`](server.mjs) | Starts and kills the private Paper server |
 | [`rcon.mjs`](rcon.mjs) | A small RCON client |
 | [`players.mjs`](players.mjs) | Joins a player and logs it in, and records its client |
+| [`recording.mjs`](recording.mjs) | Shortens the recording for watching |
+| [`presence.mjs`](presence.mjs) | Who was on the server and when, for `seconds_on_server` |
 | [`invite.mjs`](invite.mjs) | Runs the invite command and the words of the invitation |
 | [`uploads.mjs`](uploads.mjs) | `PUT`s the files |
 | [`dev/`](dev/) | Stand-ins for Softmax, below |
