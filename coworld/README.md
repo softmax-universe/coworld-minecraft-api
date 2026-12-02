@@ -36,8 +36,10 @@ because the cogent's player connects in to the eval's own server. The image list
 eval runs up to 3 minutes for the cogent's workspace to accept the invitation and up to 25 minutes of tasks; the
 image exits when its last task ends.
 
-- The section needs a `coworld` release whose manifest schema has `cogent_eval`. `coworld` 0.1.69 does not: it
-  refuses the template.
+- The section needs a `coworld` whose manifest schema has `cogent_eval`. `coworld` 0.1.69 does not: it refuses the
+  template. Until a release has it, run the CLI from a checkout of the Softmax monorepo that does (see below).
+- `coworld build` builds the eval image itself, through `compose.yaml`, as `coworld-minecraft-api-eval`. It does not
+  use an image built by hand as `minecraft-api-eval`, and the two do not share a name.
 - Building the eval image needs the client submodule: `git submodule update --init --recursive client`. Its first
   build compiles `softmax-invite` and starts the server once, and takes about eight minutes under emulation on Apple
   Silicon.
@@ -45,30 +47,43 @@ image exits when its last task ends.
 ## Build, run, certify
 
 Requirements: Docker, [`uv`](https://docs.astral.sh/uv/), and on Apple Silicon Rosetta emulation in the Docker provider
-(the images are `linux/amd64`). `uvx` runs the released `coworld` CLI in its own environment; nothing is installed
-globally. These commands were last run with `coworld` 0.1.69, which needs Python 3.11 or 3.12.
+(the images are `linux/amd64`), and the client submodule for the eval image.
+
+No released `coworld` accepts the `cogent_eval` section yet, so `uvx coworld@0.1.69` fails on this template. Run the
+CLI from a checkout of the Softmax monorepo whose `packages/coworld` has the section (set up with its `install.sh`).
+Once a release has it, `uvx --python 3.12 coworld@<release>` replaces `uv run --project "$METTA" coworld` below.
 
 Run from the repository root:
 
 ```bash
 export DOCKER_DEFAULT_PLATFORM=linux/amd64   # Apple Silicon only
+METTA=/path/to/metta                         # the monorepo checkout
 
-# 1. Build the image and write coworld/dist/coworld_manifest.json
-uvx --python 3.12 coworld@0.1.69 build --project coworld --version 0.1.2
+# 1. Build both images and write coworld/dist/coworld_manifest.json
+uv run --project "$METTA" coworld build --project coworld --version 0.1.2
 
 # 2. Run one local episode (a few seconds); prints the results, replay, and log paths
-uvx --python 3.12 coworld@0.1.69 run-episode coworld/dist/coworld_manifest.json
+uv run --project "$METTA" coworld run-episode coworld/dist/coworld_manifest.json
 
-# 3. Certify; expect all 10 steps to pass
-uvx --python 3.12 coworld@0.1.69 certify coworld/dist/coworld_manifest.json
+# 3. Certify; expect all 12 steps to pass
+uv run --project "$METTA" coworld certify coworld/dist/coworld_manifest.json
 ```
+
+Step 1 was last run on 2026-12-01 with the monorepo's `cogent-evals` branch, as version `0.1.2.dev1`, and step 3
+passed after it. The build runs `docker compose build --pull` for both services, so it builds the eval image again:
+about ten minutes under emulation when nothing is cached. The manifest it writes names each image by a content tag,
+`coworld-minecraft-api:coworld-<id>` and `coworld-minecraft-api-eval:coworld-<id>`.
+
+Certification runs the placeholder episode only. For the eval image it checks that the image is there and that its
+`source_url` resolves; it never runs an eval.
 
 `coworld build` reads `git remote get-url origin` and pins each `source_url` to the current commit, so it fails in a
 checkout that has no `origin` remote or no commits. Commit and push to
 `https://github.com/softmax-universe/coworld-minecraft-api` before building the version you upload.
 
 The `source-resolves` certification step passes even when the source is not public, but its report then says
-"Public source verified for 0/2 runnables". Read the report: after the repository is public it should say 2/2.
+"Public source verified for 0/3 runnables". Read the report: it should say 3/3 (the game, the player and the eval).
+The eval's `source_url` is pinned to the commit that was built, so push that commit first.
 
 ## Registered Coworld
 
@@ -96,14 +111,24 @@ with a `503` from the platform, run `coworld retry-certification <id>`.
 
 ## Upload (needs a Softmax user login)
 
-Upload publishes the images and manifest to Softmax, so only do it on purpose. Use a user credential, not a player
-identity:
+Upload publishes the images and manifest to Softmax, so only do it on purpose. There is no dry run. Use a user
+credential, not a player identity, of the Coworld's first uploader or a Softmax team member:
 
 ```bash
-uvx --python 3.12 coworld@0.1.69 player unset
-uvx --python 3.12 --from coworld@0.1.69 softmax status
-uvx --python 3.12 coworld@0.1.69 upload-coworld coworld/dist/coworld_manifest.json --wait-certification
+uv run --project "$METTA" coworld player unset
+uv run --project "$METTA" softmax status
+uv run --project "$METTA" coworld upload-coworld coworld/dist/coworld_manifest.json --wait-certification
 ```
+
+It certifies locally if this build has not been certified, pushes both images (the game image and the eval image)
+to Softmax's registry, replaces each image in the manifest with the `img_...` id the platform gave it, and posts the
+manifest. The platform must accept `cogent_eval` too: one that does not answers the manifest with a `400`, after the
+images are already pushed.
+
+An upload whose version is higher than the canonical version becomes canonical, at once or when its hosted checks
+pass. To add a version that stays non-canonical, build it with a version that sorts below the canonical one, such
+as `0.1.2.dev1` under canonical `0.1.2`. The upload prints the new version's `cow_...` id; an eval names that id to run
+this version.
 
 Add `--visibility private` to the first upload to keep the Coworld visible only to the uploader and the Softmax team.
 The first upload of the name `minecraft-api` makes the uploader its owner. For a later version, change `--version` in
