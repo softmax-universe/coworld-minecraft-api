@@ -23,6 +23,7 @@ RUN channel="$(sed -n 's/^channel = "\(.*\)"/\1/p' /src/client/rust-toolchain.to
 COPY client /src/client
 WORKDIR /src/client
 RUN --mount=type=cache,target=/opt/cargo/registry \
+    --mount=type=cache,target=/opt/cargo/git \
     --mount=type=cache,target=/src/client/target \
     export RUSTUP_TOOLCHAIN="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" \
  && cargo build --release --locked -p pomme-softmax --bin softmax-invite \

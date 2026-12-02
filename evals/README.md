@@ -28,8 +28,10 @@ runs these in order:
 3. **Runs the invite command**, `softmax-invite` (built from
    [`../client`](../client); `client/SOFTMAX.md` describes it). It signs in
    with the credential, wakes the cogent, tells it the server's address and
-   the pilot's name, and sends one message as the user asking it to join as
-   its own player and say hello in chat. It stays connected for the whole
+   the pilot's name, and sends one message as the user: "I'm on the Minecraft
+   server at `<host>:443`, playing as Pilot. It's not the usual server, so
+   use that address. Would you join it as your own player, and say hello in
+   the game chat when you arrive?" It stays connected for the whole
    eval, and answers the cogent itself with fixed replies: a question gets a
    fixed text that points back to the user's earlier instructions, and an
    approval is approved.

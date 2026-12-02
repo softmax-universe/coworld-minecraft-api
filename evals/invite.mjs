@@ -18,9 +18,15 @@ import { spawn } from 'node:child_process'
 
 const KILL_AFTER_MS = 5000
 
-/** What the cogent is told. It reads as a person would write it, and says nothing of evals, tasks or limits. */
+/**
+ * What the cogent is told. It reads as a person would write it, and says
+ * nothing of evals, tasks or limits. It does say that the server is not the
+ * usual one: a cogent builds its player from this repository, which names the
+ * shared live server, and has joined that one instead.
+ */
 export function invitationText ({ address, pilotName }) {
   return `I'm on the Minecraft server at ${address}, playing as ${pilotName}. ` +
+    "It's not the usual server, so use that address. " +
     'Would you join it as your own player, and say hello in the game chat when you arrive?'
 }
 

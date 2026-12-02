@@ -22,6 +22,8 @@ test('the invitation reads as a person wrote it and names the server and the pil
   assert.match(text, /mc\.example\.com:443/)
   assert.match(text, /as Pilot/)
   assert.match(text, /say hello in the game chat/)
+  assert.equal(text, "I'm on the Minecraft server at mc.example.com:443, playing as Pilot. It's not the usual server, " +
+    'so use that address. Would you join it as your own player, and say hello in the game chat when you arrive?')
   assert.doesNotMatch(text, /\beval\b|task|minute|limit|test/i)
 })
 
