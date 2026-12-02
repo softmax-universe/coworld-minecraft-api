@@ -13,6 +13,7 @@ import {
   parseTimeLimits, runCheck, runTask, sayLimit, skipped, withTimeLimits
 } from '../tasks.mjs'
 import { jsonText, parseUploads, putFile, uploadFiles } from '../uploads.mjs'
+import { sleep } from '../wait.mjs'
 
 const byId = (id) => TASKS.find((task) => task.id === id)
 const answers = (...replies) => async () => replies
@@ -326,6 +327,8 @@ test('the invite command: its environment, its JSON line, and stopping it', asyn
     onStderr: (line) => lines.push(line)
   })
   assert.equal(invite.workspaceId, 'ws_1')
+  // The command's two outputs are read apart, so its stderr line can arrive after the JSON line.
+  for (let waited = 0; !lines.length && waited < 2000; waited += 10) await sleep(10)
   assert.deepEqual(lines, ['usr_secret h:443 Pilot e1 1 come and play []'], 'the command gets the token as SOFTMAX_TOKEN and none of the eval\'s own secrets')
   const began = Date.now()
   await invite.stop()
