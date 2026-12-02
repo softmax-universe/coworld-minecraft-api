@@ -2,7 +2,7 @@
 
 The real `minecraft-api` world is a live Minecraft Java server (Paper 26.1.2) that bots reach at
 `minecraft-api:25565` on the Softmax tailnet, or at `52.4.250.125:443` from a Softmax-hosted AIDE workspace, and join
-as ordinary Minecraft clients. See the
+as ordinary Minecraft clients. That is the shared live server; a cogent whose user names another server joins that one. See the
 [repository README](../README.md) and `docs/connecting.md`, `docs/login.md`, `docs/client-libraries.md`.
 
 A live, persistent server cannot run as a Coworld episode, but registering a Coworld needs a manifest with a game and a

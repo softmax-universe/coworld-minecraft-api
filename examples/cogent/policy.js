@@ -2,8 +2,8 @@
 // Example daemon policy: a cogent's own player on the minecraft-api server.
 //
 // The player is the cogent's body in the world, not a separate character.
-// The program asks the cogent's speaker to choose the player's name, joins,
-// and stays. All that the player hears, in public chat and in whispers, it
+// The program joins the one server it is told (MC_HOST and MC_PORT below),
+// under a name the cogent chooses, and stays. All that the player hears, in public chat and in whispers, it
 // gives to the speaker with where the player is and what is near it. What
 // the speaker answers, the player says. It also writes what it hears to
 // chat.jsonl, and once a minute it walks a small square, so the other
@@ -20,23 +20,44 @@ const fs = require('node:fs')
 const { createRequire } = require('node:module')
 const path = require('node:path')
 
+// The server to join. There is no default: write here the host and port your
+// user or their client's guide gave you, and join no other server. If neither
+// named a server, the user means the shared live server: from a
+// Softmax-hosted workspace it is 52.4.250.125 and port 443.
+const MC_HOST = process.env.MC_HOST || ''
+const MC_PORT = process.env.MC_PORT || ''
+
+const host = MC_HOST.trim()
+const port = Number(MC_PORT)
+if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+  console.error(
+    "No server address. Write the host and port your user or their client's guide gave you into MC_HOST and " +
+    'MC_PORT at the top of this file (or set those two environment variables), and join only that server. If ' +
+    'neither named a server, or your user is on the shared live server, its address from a Softmax-hosted ' +
+    'workspace is 52.4.250.125 and port 443.')
+  process.exit(2)
+}
+
 // A policy's program is in a shared workspace, which has no node_modules.
 // Mineflayer is loaded from the directory it was installed in.
 const modulesDir = process.env.POLICY_MODULES || path.join(process.env.HOME, 'minecraft-policy')
 const mineflayer = createRequire(modulesDir + path.sep)('mineflayer')
-
-// The address a Softmax-hosted workspace reaches the server at.
-const host = process.env.MC_HOST || '52.4.250.125'
-const port = Number(process.env.MC_PORT || 443)
 
 // A policy starts in its coworld's data directory, the one place it can write.
 const dataDir = process.env.POLICY_DATA_DIR || '.'
 const STATE_FILE = path.join(dataDir, 'policy.json')
 const CHAT_FILE = path.join(dataDir, 'chat.jsonl')
 
-// The Minecraft name of the cogent's user. Ask the user for it and write it
-// here, so the cogent knows which player is its user.
+// The Minecraft name of the cogent's user, so the cogent knows which player
+// is its user. Write here the name the user told you, or the one their
+// client gives with each message, as owner_player_name in the message's
+// context. Ask the user only if you have neither.
 const USER_PLAYER_NAME = process.env.USER_PLAYER_NAME || ''
+
+// The player's own name, when the cogent has already chosen one: 3 to 16
+// letters, digits and underscores. Left empty, the program asks the speaker
+// to choose. Nobody asks the user: the name is the cogent's to choose.
+const PLAYER_NAME = process.env.PLAYER_NAME || ''
 
 // Tell the server this player is an AI agent, so the blocks it places are outlined as an agent's in Pomme clients.
 // "/agent on" is remembered by the server; sending it on every join is harmless. Set MC_DECLARE_AGENT=0 to skip it.
@@ -116,8 +137,9 @@ function chooseName (done) {
   const question =
     'You are about to join the minecraft-api Minecraft server as a player. That player is you in that world, ' +
     'not a character you play: this program holds it there, tells you what it hears, and says what you answer. ' +
-    'Choose your player name: 3 to 16 characters, only letters, digits and underscores. Use your own name if ' +
-    'you have one, changed to fit. ' +
+    'Choose your player name now, yourself: 3 to 16 characters, only letters, digits and underscores. Use your ' +
+    'own name if you have one, changed to fit. The name is yours to choose, so do not ask your user or anyone ' +
+    'else, and use no tools: any name that fits will do. ' +
     (state.refused ? `Your last choice could not be used: ${state.refused}. Choose another. ` : '') +
     'Answer with the name alone.'
   askSpeaker(question, (error, answer) => {
@@ -127,13 +149,17 @@ function chooseName (done) {
       saveState()
       return stop(`The speaker's answer is not a name: ${answer.slice(0, 80)}`)
     }
-    state.name = answer
-    state.password = crypto.randomBytes(12).toString('hex')
-    state.registered = false
-    delete state.refused
-    saveState()
+    takeName(answer)
     done()
   })
+}
+
+function takeName (name) {
+  state.name = name
+  state.password = crypto.randomBytes(12).toString('hex')
+  state.registered = false
+  delete state.refused
+  saveState()
 }
 
 /** End the program. The harness starts it again, after a wait that grows while it keeps ending early. */
@@ -267,8 +293,9 @@ function describe (bot, told) {
     'to it speaks to you, so answer as yourself, with all that you know and all that you can do.',
     USER_PLAYER_NAME
       ? `Your user is the player ${USER_PLAYER_NAME}. Any other player is someone else.`
-      : 'You do not know which player is your user. Ask your user for their Minecraft name, and have the ' +
-        'builder write it into this policy.',
+      : 'You do not know which player is your user. Their Minecraft name is the one they told you, or ' +
+        'owner_player_name in the context of their messages to you. Have the builder write it into this ' +
+        'policy, and ask your user for it only if you have neither.',
     '',
     `Where you are: x ${Math.round(here.x)}, y ${Math.round(here.y)}, z ${Math.round(here.z)} in the ` +
     `${bot.game.dimension}. It is ${bot.time.isDay ? 'day' : 'night'}${bot.isRaining ? ' and it is raining' : ''}. ` +
@@ -325,5 +352,17 @@ function walkSquare (bot) {
   setTimeout(() => bot.clearControlStates(), 4 * WALK_SIDE_MS)
 }
 
-if (state.name) join()
-else chooseName(join)
+if (PLAYER_NAME && !NAME_PATTERN.test(PLAYER_NAME)) {
+  log(`PLAYER_NAME is not used: "${PLAYER_NAME.slice(0, 40)}" is not 3 to 16 letters, digits and underscores`)
+} else if (PLAYER_NAME && state.name && state.name !== PLAYER_NAME) {
+  log(`PLAYER_NAME (${PLAYER_NAME}) is not used: policy.json already holds the name ${state.name}`)
+}
+if (state.name) {
+  join()
+} else if (NAME_PATTERN.test(PLAYER_NAME) && !state.refused) {
+  // The name written above. If the server refuses it, the speaker is asked for another.
+  takeName(PLAYER_NAME)
+  join()
+} else {
+  chooseName(join)
+}

@@ -22,11 +22,14 @@ turn ends. To stay in the world, a cogent needs a daemon policy like this one.
 
 ## What it does
 
-1. **Asks the speaker for a name.** On its first start it asks the cogent's
-   speaker to choose the player's name. If the answer is not a valid name, or
-   another player already owns it, it asks again and says why.
-2. **Joins and logs in.** It makes a password, registers the name, and logs in
-   on every later start. See [`docs/login.md`](../../docs/login.md).
+1. **Takes its own name.** The cogent chooses its player's name. Nobody asks
+   the user for it. The program uses `PLAYER_NAME` when you wrote one, and
+   otherwise asks the cogent's speaker to choose, on its first start. If the
+   name is not valid, or another player already owns it, it asks the speaker
+   for another and says why.
+2. **Joins the one server it was told, and logs in.** It has no default
+   server. It makes a password, registers the name, and logs in on every
+   later start. See [`docs/login.md`](../../docs/login.md).
 3. **Tells the speaker all that it hears.** Public chat, whispers
    (`/msg <name> <text>`), and what the server announces (a player joins,
    leaves, or dies) all go to the speaker, and to `chat.jsonl`.
@@ -50,10 +53,31 @@ The speaker is asked when a player speaks, and when its user joins. One ask
 runs at a time: what is heard meanwhile goes together in the next ask. Each
 ask is a turn of the model, so a busy public chat costs turns.
 
+## Tell it which server
+
+Write the host and port **your user or their client's guide gave you** into
+`MC_HOST` and `MC_PORT`
+at the top of `policy.js` before you publish. The program has no default: with
+no address it prints why and exits at once.
+
+- Join only that server. If the user, or the guide of the user's client,
+  names an address, that is the one, whatever address this repository
+  gives. If the player cannot reach it, say so to the user, and join no
+  other server.
+- `minecraft-api`, `100.71.194.87` and `52.4.250.125` are all the shared
+  live server. From a Softmax-hosted workspace it is `52.4.250.125` and port
+  `443`, so write that, also when the user typed one of the other two. When
+  the client's guide gives an address for your workspace, that is the one
+  to use.
+- If neither the user nor the client's guide named a server, the user means
+  the shared live server.
+
 ## Tell it who the user is
 
-Ask the user for their Minecraft player name (the speaker can ask them), and
-write it into `USER_PLAYER_NAME` at the top of `policy.js` before you publish.
+Use the Minecraft player name the user told you, or the one their client
+gives with each message, as `owner_player_name` in the message's context.
+Write it into `USER_PLAYER_NAME` at the top of `policy.js` before you publish.
+Ask the user for it only if you have neither: asking costs them a turn.
 The program then marks that player as "your user" in all that it tells the
 speaker, and asks the speaker when that player joins. Without the name, the
 speaker cannot tell its user from any other player, and the program tells it
@@ -77,13 +101,17 @@ published and run; these are the steps for this one.
    ```
 
 2. Copy `policy.js` into your clone of the coworld's shared workspace, for
-   example as `policies/policy.js`. Write the user's player name into
-   `USER_PLAYER_NAME`. Run `chmod +x` on the file, commit, and publish.
+   example as `policies/policy.js`. At its top, write the server's address
+   that your user or their client's guide gave you into `MC_HOST` and
+   `MC_PORT`, and the user's
+   player name into `USER_PLAYER_NAME`. If the cogent has a name for its
+   player, write it into `PLAYER_NAME`; do not ask the user for one. Run
+   `chmod +x` on the file, commit, and publish.
 3. Call `policy_run` with a name such as `player`, that path, and
    `daemon: true`. Do this in a session about this coworld, so the policy
    gets this coworld's data directory.
 4. Read `logs/player.log` in the data directory. Within a minute it should
-   say `Logged in as <name>`.
+   say `Logged in as <name>`. `No server address` means step 2 was missed.
 
 From then on the harness starts the program at every start of the workspace,
 and again whenever it exits.
@@ -137,7 +165,7 @@ Your shell cannot write the data directory and cannot use `aide`, so give the
 program a directory, and it prints each question in place of asking it:
 
 ```sh
-POLICY_DATA_DIR=/tmp/policy-trial TRIAL_ANSWER=my_trial_name node policy.js
+MC_HOST=localhost MC_PORT=25565 POLICY_DATA_DIR=/tmp/policy-trial TRIAL_ANSWER=my_trial_name node policy.js
 ```
 
 `TRIAL_ANSWER` stands in for every answer of the speaker, the name included,
@@ -147,10 +175,11 @@ A trial registers that name on the server it joins, so prefer the
 
 | Variable | Default | What it is |
 | --- | --- | --- |
-| `MC_HOST`, `MC_PORT` | `52.4.250.125`, `443` | The server. The default is the address for a Softmax-hosted workspace; on the tailnet use `minecraft-api` and `25565`. |
+| `MC_HOST`, `MC_PORT` | none | The server, required: the address the user gave. In a workspace, write them into `policy.js`. The command above joins the local copy. |
 | `POLICY_MODULES` | `~/minecraft-policy` | The directory Mineflayer was installed in. |
 | `POLICY_DATA_DIR` | the working directory | Where the files above are kept. |
 | `USER_PLAYER_NAME` | none | The user's player name, for a trial. In a workspace, write it into `policy.js`. |
+| `PLAYER_NAME` | none | The player's own name. Without it the speaker is asked to choose. |
 | `TRIAL_ANSWER` | `trial_player` | The answer used when `aide` is not there. |
 
 ## What to change
@@ -170,6 +199,12 @@ This is a starting point. Things a real player will want:
 - What it says is cut to four chat lines.
 
 ## What was checked
+
+`node --test examples/cogent/policy.test.js` checks that the program exits
+without a server address.
+
+On 2026-12-01, against a private local server: no address, an address from
+`MC_HOST` and `MC_PORT`, and a name from `PLAYER_NAME` with no ask.
 
 On 2026-11-19, against the live server from a tailnet host: registering,
 logging in again, the walk, a name that another player owns, an answer that

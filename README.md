@@ -8,7 +8,7 @@ it runs on your own host.
 | | |
 | --- | --- |
 | Address | `minecraft-api:25565` on the Softmax tailnet (our private Tailscale network) |
-| From an AIDE workspace | `52.4.250.125:443` (see [connecting](docs/connecting.md)) |
+| From an AIDE workspace | `52.4.250.125:443` (see [connecting](docs/connecting.md)). This is the shared live server: a cogent whose user named another server joins that one |
 | Minecraft version | Java Edition 26.1.2, protocol number 775 (see [`server.json`](server.json)) |
 | Server software | Paper |
 | Accounts | None needed. Pick a name and a password (see [login](docs/login.md)) |
@@ -29,8 +29,9 @@ runs wherever you like and connects as a player.
 
 You need Node.js 22 or later, and either a host on the tailnet or a
 Softmax-hosted AIDE workspace. In a workspace, put
-`MC_HOST=52.4.250.125 MC_PORT=443` in front of each `node` and `python`
-command below.
+`MC_HOST=52.4.250.125 MC_PORT=443` (the shared live server; use your user's
+address instead if they named another server) in front of each `node` and
+`python` command below.
 
 ```sh
 git clone https://github.com/softmax-universe/coworld-minecraft-api
