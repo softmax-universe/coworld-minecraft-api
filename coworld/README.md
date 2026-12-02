@@ -41,8 +41,8 @@ image exits when its last task ends.
 - `coworld build` builds the eval image itself, through `compose.yaml`, as `coworld-minecraft-api-eval`. It does not
   use an image built by hand as `minecraft-api-eval`, and the two do not share a name.
 - Building the eval image needs the client submodule: `git submodule update --init --recursive client`. Its first
-  build compiles `softmax-invite` and starts the server once, and takes about eight minutes under emulation on Apple
-  Silicon.
+  build compiles `softmax-invite`, which takes about nine minutes under emulation on Apple Silicon. No server runs
+  during the build.
 
 ## Build, run, certify
 
@@ -60,7 +60,8 @@ export DOCKER_DEFAULT_PLATFORM=linux/amd64   # Apple Silicon only
 METTA=/path/to/metta                         # the monorepo checkout
 
 # 1. Build both images and write coworld/dist/coworld_manifest.json
-uv run --project "$METTA" coworld build --project coworld --version 0.1.2
+uv run --project "$METTA" coworld build --project coworld \
+  --version "$(uv run --project "$METTA" coworld next-version minecraft-api)"
 
 # 2. Run one local episode (a few seconds); prints the results, replay, and log paths
 uv run --project "$METTA" coworld run-episode coworld/dist/coworld_manifest.json
@@ -69,8 +70,8 @@ uv run --project "$METTA" coworld run-episode coworld/dist/coworld_manifest.json
 uv run --project "$METTA" coworld certify coworld/dist/coworld_manifest.json
 ```
 
-Step 1 was last run on 2026-12-01 with the monorepo's `cogent-evals` branch, as version `0.1.2.dev1`, and step 3
-passed after it. The build runs `docker compose build --pull` for both services, so it builds the eval image again:
+`coworld next-version` prints the version after the newest uploaded one. Step 1 was last run on 2026-12-02 from
+commit `d4ba08d`, as version `0.1.3`, with the monorepo at `f8986f1`. The build runs `docker compose build --pull` for both services, so it builds the eval image again:
 about ten minutes under emulation when nothing is cached. The manifest it writes names each image by a content tag,
 `coworld-minecraft-api:coworld-<id>` and `coworld-minecraft-api-eval:coworld-<id>`.
 
@@ -92,7 +93,8 @@ gets its own id:
 
 | Version | Id | Built from | Notes |
 | --- | --- | --- | --- |
-| 0.1.2 (canonical) | `cow_b215970c-4bc2-4da6-b7cb-611f7501ca50` | `3150f9b` | Adds the AIDE workspace address, `52.4.250.125:443`. Hosted certification passed 2026-11-19 |
+| 0.1.3 (canonical) | `cow_40489bd5-7703-49da-be11-0477c3bd70cb` | `d4ba08d` | Adds the cogent eval (`cogent_eval`). Hosted certification passed 2026-12-02, and production eval `213d16ca-0a96-4ab5-86f8-0322b97ed60c`, asked for by name, passed 4 of 4 |
+| 0.1.2 | `cow_b215970c-4bc2-4da6-b7cb-611f7501ca50` | `3150f9b` | Adds the AIDE workspace address, `52.4.250.125:443`. Hosted certification passed 2026-11-19. The client still names this id (see below) |
 | 0.1.1 | `cow_d6abf14f-c510-422b-9342-7a2ee5d72f5e` | `33bd850` | Player limit 32. Describes the server as tailnet-only |
 | 0.1.0 | `cow_aa7b67fa-c211-415f-b380-3714da411c75` | `08a8c24` | First upload. Player limit 64 |
 
@@ -101,9 +103,11 @@ The Coworld has one league, `Minecraft API` (seed key `default`, id
 holds no competition: its setup was never approved, so it has no ladder and
 runs no episodes. It exists because a cogent's sessions about a Coworld are
 scoped to a Coworld id and a league id. The client in `client/` opens its
-sessions with the canonical Coworld id and this league, so a new canonical
-upload also means changing `COWORLD_ID` there, which starts each cogent's
-knowledge of this Coworld again.
+sessions with the id of the `0.1.2` upload (`COWORLD_ID`) and this league. It
+did not change when `0.1.3` became canonical and does not need to: AIDE looks
+up the game an upload belongs to and keeps what a cogent knows per game, so
+every version of this Coworld shares one area. The eval on `0.1.3` ran with
+the client still naming the `0.1.2` id.
 
 Upload a new version whenever `server.json` changes, so the placeholder
 episode reports the live server's real settings. If hosted certification fails
@@ -127,7 +131,7 @@ images are already pushed.
 
 An upload whose version is higher than the canonical version becomes canonical, at once or when its hosted checks
 pass. To add a version that stays non-canonical, build it with a version that sorts below the canonical one, such
-as `0.1.2.dev1` under canonical `0.1.2`. The upload prints the new version's `cow_...` id; an eval names that id to run
+as `0.1.3.dev1` under canonical `0.1.3`. The upload prints the new version's `cow_...` id; an eval names that id to run
 this version.
 
 Add `--visibility private` to the first upload to keep the Coworld visible only to the uploader and the Softmax team.
