@@ -18,7 +18,7 @@ import {
   ARENA, FLAT_CHECK, SUITE, TASKS, arenaCommands, checkJoin, createStop, instructionFor, isoSeconds,
   parseTimeLimits, runCheck, runTask, skipped, stopText, withTimeLimits
 } from './tasks.mjs'
-import { parseUploads, uploadFiles } from './uploads.mjs'
+import { jsonText, parseUploads, uploadFiles } from './uploads.mjs'
 import { settledWithin, sleep } from './wait.mjs'
 
 const PILOT = 'Pilot'
@@ -248,7 +248,7 @@ async function main () {
   }
   if (recording) write('pilot.packets.txt', recording)
   else files.push({ name: 'pilot.packets.txt', path: null })
-  write('events.json', () => JSON.stringify({
+  write('events.json', () => jsonText({
     eval_id: evalId,
     suite: results.suite,
     pilot: PILOT,
@@ -256,10 +256,11 @@ async function main () {
     started_at: new Date(startedAt).toISOString(),
     ended_at: new Date().toISOString(),
     events
-  }, null, 1))
-  write('results.json', () => JSON.stringify(results, null, 2))
+  }, 1))
+  write('results.json', () => jsonText(results, 2))
 
-  const accepted = await uploadFiles({ files, uploads, log })
+  // A stopped eval has only the pod's last two minutes, so the other files get less of them.
+  const accepted = await uploadFiles({ files, uploads, log, othersBudgetMs: (stop.reason ? 45 : 240) * 1000 })
   if (!accepted.includes('results.json')) {
     log('results.json was not accepted: the eval has no results')
     return 1

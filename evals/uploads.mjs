@@ -21,14 +21,29 @@ export function parseUploads (text) {
 }
 
 /**
+ * The JSON text of a file. A chat line cut in the middle of an emoji leaves
+ * half a character, which JSON can write but the platform's database
+ * refuses; such a half becomes U+FFFD here.
+ */
+export function jsonText (value, space) {
+  return JSON.stringify(value, (key, item) => typeof item === 'string' ? item.toWellFormed() : item, space)
+}
+
+/**
  * PUT one file, trying a few times.
+ * @param giveUpAt a time (ms) after which no try is running or started
  * @returns {Promise<boolean>} true when the URL accepted it
  */
-export async function putFile ({ name, url, body, tries = 4, timeoutMs = 120000, waitMs = 1000, log = () => {} }) {
+export async function putFile ({ name, url, body, tries = 4, timeoutMs = 120000, waitMs = 1000, giveUpAt = Infinity, log = () => {} }) {
   for (let attempt = 1; attempt <= tries; attempt++) {
+    const left = giveUpAt - Date.now()
+    if (left <= 0) {
+      log(`upload of ${name}: no time is left for it`)
+      return false
+    }
     let failure
     try {
-      const response = await fetch(url, { method: 'PUT', body, signal: AbortSignal.timeout(timeoutMs) })
+      const response = await fetch(url, { method: 'PUT', body, signal: AbortSignal.timeout(Math.min(timeoutMs, left)) })
       await response.arrayBuffer().catch(() => {})
       if (response.ok) {
         log(`uploaded ${name} (${body.length} bytes)`)
@@ -49,10 +64,14 @@ export async function putFile ({ name, url, body, tries = 4, timeoutMs = 120000,
  * Upload the files that exist, in the order given. Put results.json last.
  * @param files [{ name, path }], where a path of null means there is no such file
  * @param uploads the object parseUploads returned
+ * @param othersBudgetMs the time the files other than results.json may take
+ *   between them. results.json is the eval's result, and a large file that
+ *   is retried must not use up the time the pod has left to send it.
  * @returns {Promise<string[]>} the names that were accepted
  */
-export async function uploadFiles ({ files, uploads, log = () => {}, ...putOptions }) {
+export async function uploadFiles ({ files, uploads, log = () => {}, othersBudgetMs = Infinity, ...putOptions }) {
   const accepted = []
+  const othersGiveUpAt = Date.now() + othersBudgetMs
   for (const { name, path } of files) {
     if (!path) {
       log(`${name} was not made, so it is not uploaded`)
@@ -69,7 +88,8 @@ export async function uploadFiles ({ files, uploads, log = () => {}, ...putOptio
       log(`${name} could not be read, so it is not uploaded`)
       continue
     }
-    if (await putFile({ name, url: uploads[name], body, log, ...putOptions })) accepted.push(name)
+    const giveUpAt = name === 'results.json' ? Infinity : othersGiveUpAt
+    if (await putFile({ name, url: uploads[name], body, log, giveUpAt, ...putOptions })) accepted.push(name)
   }
   return accepted
 }

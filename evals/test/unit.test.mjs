@@ -12,7 +12,7 @@ import {
   ARENA, TASKS, arenaCommands, checkJoin, createStop, instructionFor, parseItemCount, parsePlayerList, parsePosition,
   parseTimeLimits, runCheck, runTask, sayLimit, skipped, withTimeLimits
 } from '../tasks.mjs'
-import { parseUploads, putFile, uploadFiles } from '../uploads.mjs'
+import { jsonText, parseUploads, putFile, uploadFiles } from '../uploads.mjs'
 
 const byId = (id) => TASKS.find((task) => task.id === id)
 const answers = (...replies) => async () => replies
@@ -276,6 +276,31 @@ test('uploads: one PUT each, in order, a few tries, and no URL in a log line', a
   assert.ok(lines.some((line) => /missing\.txt was not made/.test(line)))
   assert.ok(lines.some((line) => /try 1 of 4: HTTP 500/.test(line)))
   assert.doesNotMatch(lines.join('\n'), /s3cret|sig=|127\.0\.0\.1/)
+})
+
+test('uploads: the other files cannot use up the time results.json needs', async (t) => {
+  const receiver = await startReceiver([])
+  t.after(receiver.close)
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'eval-uploads-'))
+  for (const name of ['pilot.packets.txt', 'results.json']) writeFileSync(path.join(dir, name), `the ${name}`)
+  const lines = []
+  const accepted = await uploadFiles({
+    files: ['pilot.packets.txt', 'results.json'].map((name) => ({ name, path: path.join(dir, name) })),
+    uploads: { 'pilot.packets.txt': `${receiver.base}/p`, 'results.json': `${receiver.base}/r` },
+    othersBudgetMs: 0,
+    log: (line) => lines.push(line)
+  })
+  assert.deepEqual(accepted, ['results.json'])
+  assert.deepEqual(receiver.got.map((request) => request.url), ['/r'], 'the recording was not tried')
+  assert.ok(lines.some((line) => /pilot\.packets\.txt: no time is left/.test(line)))
+})
+
+test('a file\'s JSON never holds half a character', () => {
+  // What tasks.mjs keeps of a hello that is cut in the middle of an emoji.
+  const cut = `${'a'.repeat(79)}\u{1F600}`.slice(0, 80)
+  const text = jsonText({ detail: cut, tasks: [{ detail: cut }], count: 3 }, 2)
+  assert.doesNotMatch(text, /\\ud83d/i)
+  assert.deepEqual(JSON.parse(text), { detail: `${'a'.repeat(79)}\ufffd`, tasks: [{ detail: `${'a'.repeat(79)}\ufffd` }], count: 3 })
 })
 
 test('an upload that is never accepted gives up and says so without the URL', async (t) => {

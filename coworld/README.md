@@ -31,7 +31,7 @@ The player and global protocols are written inline in the manifest template (`ga
 ## The eval
 
 The manifest's `cogent_eval` section declares the eval of a fresh cogent that this Coworld offers: the eval image
-([`../evals/`](../evals/README.md)), the files it may upload, a ceiling of 35 minutes, and `public_address: true`,
+([`../evals/`](../evals/README.md)), the files it may upload, a ceiling of 40 minutes, and `public_address: true`,
 because the cogent's player connects in to the eval's own server. The image listens for Minecraft on port 25565. An
 eval runs up to 3 minutes for the cogent's workspace to accept the invitation and up to 25 minutes of tasks; the
 image exits when its last task ends.
