@@ -13,6 +13,9 @@ source "$here/versions.env"
 
 mkdir -p "$server_dir/plugins"
 
+# A download that stalls fails in ten minutes, and is not waited for.
+curl() { command curl --retry 3 --max-time 600 "$@"; }
+
 curl -fsSL -o "$server_dir/paper.jar" "$PAPER_URL"
 echo "$PAPER_SHA256  $server_dir/paper.jar" | sha256sum -c -
 

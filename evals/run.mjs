@@ -1,0 +1,291 @@
+#!/usr/bin/env node
+// The entry point of the minecraft-api eval image: run ONE eval of a cogent
+// and exit. The contract (the environment variables, results.json, what a
+// task is) is docs/specs/0162-cogent-evals.md in the Softmax monorepo;
+// README.md beside this file says how this image fills it.
+//
+// In order: start a private server and lay out the arena; the pilot joins;
+// the invite command asks the cogent to come; the four tasks; stop
+// everything; upload the files, results.json last.
+import { randomBytes } from 'node:crypto'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { invitationText, startInvite } from './invite.mjs'
+import { joinPlayer, startRecording } from './players.mjs'
+import { envNumber, serverConfig, startServer } from './server.mjs'
+import {
+  ARENA, FLAT_CHECK, SUITE, TASKS, arenaCommands, checkJoin, createStop, instructionFor, isoSeconds,
+  parseTimeLimits, runCheck, runTask, skipped, stopText, withTimeLimits
+} from './tasks.mjs'
+import { jsonText, parseUploads, uploadFiles } from './uploads.mjs'
+import { settledWithin, sleep } from './wait.mjs'
+
+const PILOT = 'Pilot'
+const env = process.env
+const evalId = env.EVAL_ID || 'unnamed'
+const startedAt = Date.now()
+
+// The credential and the upload URLs must reach no log and no file. Every
+// line printed and every file written goes through this.
+const secrets = [env.COGENT_CREDENTIAL]
+let uploads = {}
+let uploadsProblem = null
+try {
+  uploads = parseUploads(env.EVAL_UPLOADS ?? '')
+  secrets.push(...Object.values(uploads))
+} catch (error) {
+  uploadsProblem = error.message
+  secrets.push(env.EVAL_UPLOADS)
+}
+const redact = (text) => secrets.filter(Boolean).reduce((clean, secret) => clean.split(secret).join('[secret]'), String(text))
+const message = (error) => redact(String(error?.message || error)).slice(0, 500)
+const log = (text) => console.error(redact(`${new Date().toISOString()} eval ${evalId}: ${text}`))
+
+const events = []
+const event = (kind, fields = {}) => events.push({ at: new Date().toISOString(), kind, ...fields })
+const results = { suite: env.EVAL_SUITE || SUITE, error: null, tasks: [] }
+const record = (result) => {
+  results.tasks.push(result)
+  event('task_end', { task: result.id, status: result.status, detail: result.detail })
+  log(`task ${result.id}: ${result.status} (${result.detail})`)
+}
+
+let tasks = TASKS
+let stop = createStop()
+let server = null
+let pilot = null
+let invite = null
+let recording = null
+let cogent = null
+
+/** Read the environment. Throws with every problem at once. */
+function readConfig () {
+  const problems = []
+  if (uploadsProblem) problems.push(uploadsProblem)
+  else if (!uploads['results.json']) problems.push('EVAL_UPLOADS has no URL for results.json')
+  const number = (name, fallback, lowest) => {
+    try {
+      return envNumber(env, name, fallback, lowest)
+    } catch (error) {
+      problems.push(error.message)
+      return fallback
+    }
+  }
+  for (const name of ['EVAL_ID', 'COGENT_CREDENTIAL', 'EVAL_PUBLIC_HOST']) if (!env[name]) problems.push(`${name} is not set`)
+  if (results.suite !== SUITE) problems.push(`this image has no suite "${results.suite}": its only suite is ${SUITE}`)
+  let deadlineMs = null
+  if (env.EVAL_DEADLINE) {
+    deadlineMs = Date.parse(env.EVAL_DEADLINE)
+    if (Number.isNaN(deadlineMs)) problems.push('EVAL_DEADLINE is not an ISO 8601 time')
+  }
+  const config = {
+    deadlineMs,
+    // The platform stops a pod five minutes after the deadline, which is time enough to stop and upload.
+    wrapUpMs: number('EVAL_WRAP_UP_SECONDS', 0, 0) * 1000,
+    pollMs: number('EVAL_POLL_MS', 2000, 100),
+    address: `${env.EVAL_PUBLIC_HOST}:${number('EVAL_PUBLIC_PORT', 443)}`,
+    inviteCommand: env.EVAL_INVITE_CMD || 'softmax-invite',
+    inviteTimeoutSeconds: number('EVAL_INVITE_TIMEOUT_SECONDS', 180),
+    workDir: env.EVAL_WORK_DIR || path.join(os.tmpdir(), 'minecraft-api-eval')
+  }
+  try {
+    tasks = withTimeLimits(parseTimeLimits(env.EVAL_TASK_SECONDS))
+    config.server = serverConfig(env)
+  } catch (error) {
+    problems.push(error.message)
+  }
+  if (problems.length) throw new Error(`the environment is wrong: ${problems.join('; ')}`)
+  return config
+}
+
+/** Everything up to the last task. A throw from here is the top-level error: the suite could not run. */
+async function runSuite (config) {
+  server = await startServer({ config: config.server, workDir: config.workDir, log, signal: stop.signal })
+  const commands = [...arenaCommands(), FLAT_CHECK]
+  const replies = await server.command(...commands)
+  event('arena', { commands: commands.map((command, index) => ({ command, reply: replies[index] })) })
+  const refused = commands.findIndex((command, index) =>
+    (/^setblock /.test(command) && !/^Changed the block/.test(replies[index])) ||
+    (/^fill /.test(command) && !/^Successfully filled/.test(replies[index])))
+  if (refused >= 0) throw new Error(`the arena was not laid out: "${commands[refused]}" answered "${replies[refused].slice(0, 200)}"`)
+  if (!/^Test passed/.test(replies.at(-1))) throw new Error('the world is not flat where the arena goes')
+  log('the server is up and the arena is laid out')
+
+  pilot = await joinPlayer({
+    port: config.server.mcPort,
+    username: PILOT,
+    password: randomBytes(12).toString('hex'),
+    record: true,
+    // Everything the server sends the pilot that is not a player's chat.
+    onLine: (text, position) => { if (position !== 'chat' && text.trim()) event('server', { text }) }
+  })
+  pilot.on('error', (error) => log(`the pilot's client: ${message(error)}`))
+  // Without the pilot nothing can be said or heard, so no check counts.
+  let pilotLost = null
+  pilot.on('end', (reason) => {
+    pilotLost = `the pilot lost its connection to the server (${reason})`
+    log(`the pilot left the server: ${reason}`)
+  })
+  recording = startRecording(pilot)
+  // Who has spoken, in public chat or in a whisper to the pilot.
+  const spoken = new Map()
+  const heard = (kind) => (from, text) => {
+    event(kind, { from, text })
+    if (from !== PILOT && !spoken.has(from)) spoken.set(from, text)
+  }
+  pilot.on('chat', heard('chat'))
+  pilot.on('whisper', heard('whisper'))
+  // The pilot stands back from the spawn point and faces the arena. It stays there.
+  const { x, y, z, yaw, pitch } = ARENA.pilot
+  await server.command(`tp ${PILOT} ${x} ${y} ${z} ${yaw} ${pitch}`)
+  await sleep(1000)
+  log(`the pilot joined as ${PILOT}`)
+
+  if (stop.reason) throw new Error(`${stopText(stop.reason)} before the cogent was invited`)
+  // The invitation is join's instruction. A throw here (the command failed,
+  // or the eval was stopped first) means the cogent was never told.
+  const join = tasks[0]
+  const invitation = invitationText({ address: config.address, pilotName: PILOT })
+  event('invite', { invitation, address: config.address })
+  invite = await startInvite({
+    command: config.inviteCommand,
+    env,
+    credential: env.COGENT_CREDENTIAL,
+    address: config.address,
+    pilotName: PILOT,
+    evalId,
+    message: invitation,
+    timeoutSeconds: config.inviteTimeoutSeconds,
+    signal: stop.signal,
+    onStderr: (line) => { log(`invite: ${line}`); event('invite', { stderr: line }) },
+    redact,
+    log
+  })
+  // join's limit counts from here: the cogent's workspace has the message.
+  const joinStartedAt = Date.now()
+  event('task_start', { task: join.id, invitation })
+  log(`task ${join.id}: started`)
+  event('invite', { workspace_id: invite.workspaceId ?? null })
+  log(`the invitation was accepted${invite.workspaceId ? ` by workspace ${invite.workspaceId}` : ''}`)
+
+  const runOne = (task, check, startedAt) => runTask({
+    id: task.id,
+    limitSeconds: task.limitSeconds,
+    check: async () => {
+      if (pilotLost) throw new Error(pilotLost)
+      return check()
+    },
+    stop,
+    pollMs: config.pollMs,
+    startedAt,
+    onReading: (reading) => event('check', { task: task.id, pass: reading.pass, detail: reading.detail })
+  })
+  record(await runOne(join, async () => {
+    const reading = await checkJoin({ command: server.command, pilotName: PILOT, spoken })
+    cogent = reading.cogent ?? null
+    return reading
+  }, joinStartedAt))
+  if (!cogent) return
+
+  for (const task of tasks.slice(1)) {
+    if (stop.reason) return
+    const said = instructionFor(task, cogent)
+    event('task_start', { task: task.id, said })
+    log(`task ${task.id}: started`)
+    const taskStartedAt = Date.now()
+    try {
+      pilot.chat(said)
+    } catch (error) {
+      record({ id: task.id, status: 'error', started_at: isoSeconds(taskStartedAt), ended_at: isoSeconds(Date.now()), detail: `the pilot could not say the task: ${message(error)}` })
+      continue
+    }
+    record(await runOne(task, () => runCheck(task, cogent, server.command), taskStartedAt))
+  }
+}
+
+/** Stop one thing, and never let it hold up the rest. */
+async function close (what, closing) {
+  const done = Promise.resolve().then(closing)
+  done.catch((error) => log(`${what} did not stop cleanly: ${message(error)}`))
+  if (!await settledWithin(done, 20000)) log(`${what} did not stop in 20 seconds`)
+}
+
+async function main () {
+  let config = null
+  try {
+    config = readConfig()
+    const early = stop.reason
+    stop = createStop({ deadlineMs: config.deadlineMs, wrapUpMs: config.wrapUpMs })
+    if (early) stop.trigger(early)
+    await runSuite(config)
+  } catch (error) {
+    results.error = message(error)
+    log(`the suite could not run: ${results.error}`)
+  }
+  if (stop.reason) {
+    log(stopText(stop.reason))
+    event('stop', { reason: stop.reason })
+  }
+
+  // Every task has an entry. One that never started says why.
+  const joined = results.tasks.find((result) => result.id === TASKS[0].id)
+  const why = results.error
+    ? 'the suite could not run'
+    : stop.reason
+      ? stopText(stop.reason)
+      : joined?.status === 'timeout' ? 'the cogent never joined' : 'an earlier task ended the eval'
+  for (const task of TASKS) {
+    if (!results.tasks.some((result) => result.id === task.id)) record(skipped(task.id, why))
+  }
+
+  // Stop everything. The recording is read once the pilot has left.
+  if (pilot) await close('the pilot', () => pilot.quit('the eval is over'))
+  if (invite) await close('the invite command', invite.stop)
+  if (server) await close('the server', server.stop)
+
+  const dir = path.join(config?.workDir ?? path.join(os.tmpdir(), 'minecraft-api-eval'), 'files')
+  const files = []
+  const write = (name, contents) => {
+    try {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(path.join(dir, name), redact(contents()))
+      files.push({ name, path: path.join(dir, name) })
+    } catch (error) {
+      log(`${name} was not written: ${message(error)}`)
+      files.push({ name, path: null })
+    }
+  }
+  if (recording) write('pilot.packets.txt', recording)
+  else files.push({ name: 'pilot.packets.txt', path: null })
+  write('events.json', () => jsonText({
+    eval_id: evalId,
+    suite: results.suite,
+    pilot: PILOT,
+    cogent,
+    started_at: new Date(startedAt).toISOString(),
+    ended_at: new Date().toISOString(),
+    events
+  }, 1))
+  write('results.json', () => jsonText(results, 2))
+
+  // A stopped eval has only the pod's last two minutes, so the other files get less of them.
+  const accepted = await uploadFiles({ files, uploads, log, othersBudgetMs: (stop.reason ? 45 : 240) * 1000 })
+  if (!accepted.includes('results.json')) {
+    log('results.json was not accepted: the eval has no results')
+    return 1
+  }
+  log('done')
+  return 0
+}
+
+process.on('SIGTERM', () => stop.trigger('sigterm'))
+process.on('SIGINT', () => stop.trigger('sigterm'))
+// A fault in a client library's packet handling is never worth an eval.
+process.on('uncaughtException', (error) => log(`uncaught: ${message(error)}`))
+process.on('unhandledRejection', (error) => log(`unhandled: ${message(error)}`))
+
+main().then((code) => process.exit(code), (error) => {
+  log(`the eval broke: ${message(error)}`)
+  process.exit(1)
+})

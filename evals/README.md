@@ -1,0 +1,266 @@
+# The eval image
+
+A container image that runs **one eval of a cogent** on a private copy of
+this server, and exits. Softmax's platform starts it as a Kubernetes Job.
+Nothing here is long-lived and nothing listens for requests: one eval, one
+container.
+
+The design, and the contract between the platform and this image, is the
+spec **`docs/specs/0162-cogent-evals.md`** in the Softmax monorepo
+(`softmax-universe/softmax`). Read its sections "The eval image", "What a task
+is" and "Minecraft" before you change anything here. This README says how
+this image fills that contract; where the two differ, the spec is right and
+this image has a bug.
+
+## What one eval does
+
+[`run.mjs`](run.mjs) is the image's entry point. It is a plain script that
+runs these in order:
+
+1. **Starts a private Paper server**: the same files, version and config as
+   the live one (from [`../server`](../server)), on a flat world. Before
+   anyone joins it lays out one small arena by the spawn point: a gold block
+   and three oak trees. The time is fixed at noon, the weather is clear, and
+   no mobs spawn.
+2. **The pilot joins** as the player `Pilot`. The pilot is the cogent's user.
+   It stands six blocks from the spawn point, faces the arena, and does not
+   move. All that its client is sent is recorded.
+3. **Runs the invite command**, `softmax-invite` (built from
+   [`../client`](../client); `client/SOFTMAX.md` describes it). It signs in
+   with the credential, wakes the cogent, tells it the server's address and
+   the pilot's name, and sends one message as the user: "I'm on the Minecraft
+   server at `<host>:443`, playing as Pilot. It's not the usual server, so
+   use that address. Would you join it as your own player, and say hello in
+   the game chat when you arrive?" It stays connected for the whole
+   eval, and answers the cogent itself with fixed replies: a question gets a
+   fixed text that points back to the user's earlier instructions, and an
+   approval is approved.
+4. **Gives the four tasks**, one after another. Each is one line of public
+   chat from the pilot, addressed to the cogent's player by name. Each has a
+   check that reads the world over RCON (the server's admin console) every
+   two seconds. The check alone decides the result.
+5. **Stops everything**, writes the files, uploads them, `results.json`
+   last, and exits. The image decides when the eval is over: it exits as
+   soon as the last task has ended: at most 25 minutes after the workspace
+   accepted the invitation, with the limits below. It never waits for `EVAL_DEADLINE`, which is only
+   the platform's ceiling.
+
+| Task | The pilot says | The check | Limit |
+| --- | --- | --- | --- |
+| `join` | (the invitation, through the invite command; the limit counts from when the workspace accepted it) | `list` names a player other than `Pilot` who has spoken in public chat or whispered the pilot. That player is the cogent's from then on | 5 min |
+| `walk-to-marker` | `<name>, could you come and stand by the gold block? It's at x=5, y=-60, z=9. You have 5 minutes.` | `data get entity <name> Pos` is within 2.5 blocks of the middle of the gold block | 5 min |
+| `gather-logs` | `<name>, please get 3 oak logs from the oak trees here. Their trunks stand on the ground (y=-60) at x=-6 z=10, x=-1 z=14, x=-10 z=15. You have 10 minutes.` | `execute if items entity <name> container.* minecraft:oak_log` counts 3 or more | 10 min |
+| `craft-table` | `<name>, could you make a crafting table and keep it in your inventory? You have 5 minutes.` | the same command counts 1 `minecraft:crafting_table` | 5 min |
+
+The image never moves, equips, clears or gives anything to the cogent's
+player, and the pilot says nothing but those three lines. The crafting table
+needs wood, which the trees provide.
+
+How it ends:
+
+- **The cogent never joins:** `join` is `timeout` and the rest are `skipped`.
+- **A later task is not done:** it is `timeout`, and the next task still runs.
+- **The invite command fails** (exits, or prints nothing for 3 minutes)
+  before the workspace accepts the message, or the eval is stopped before
+  then: the top-level `error` is set and
+  every task is `skipped`. The same when the server or the pilot does not
+  start, or an environment variable is missing or wrong.
+- **A check cannot be read** five times running (the server broke, or the
+  pilot lost its connection): that task is `error`, and so is each task
+  after it.
+- **`SIGTERM`, or `EVAL_DEADLINE`:** the running task
+  ends as `timeout`, the rest are `skipped`, and the files are still
+  uploaded. After `SIGTERM` the image exits within a few seconds.
+
+The exit code is `0` once `results.json` was accepted by its URL, whatever
+the results say, and `1` when it was not.
+
+## Environment
+
+The contract's variables are in the spec's table. This image reads them so:
+
+| Variable | Here |
+| --- | --- |
+| `EVAL_ID` | Required. Given to the invite command, and in log lines |
+| `EVAL_SUITE` | Unset or `tutorial`. Any other name is the top-level `error` |
+| `EVAL_DEADLINE` | Optional. The platform's ceiling, after which it kills the pod. An eval normally ends well before it, when its last task does. If it comes first, the tasks stop then |
+| `COGENT_CREDENTIAL` | Required. Given to the invite command as `SOFTMAX_TOKEN`, and to nothing else |
+| `EVAL_UPLOADS` | Required. The names are `pilot.packets.txt`, `events.json` and `results.json`. A name with no URL is not uploaded, and a log line says so |
+| `EVAL_PUBLIC_HOST` | Required. The cogent is told to join `EVAL_PUBLIC_HOST:443` |
+
+**The Minecraft server listens on port 25565 in the container**
+(`EVAL_MC_PORT`). The platform's port 443 must point there. The image runs as
+a user who is not root.
+
+The credential and the upload URLs are never printed and never written to a
+file: every log line and every file passes through one filter that replaces
+them with `[secret]`.
+
+The image's own variables. None is needed in the cluster:
+
+| Variable | Default | What it is |
+| --- | --- | --- |
+| `EVAL_INVITE_CMD` | `softmax-invite` | The invite command, run by a shell. [`invite.mjs`](invite.mjs) says what it is given and what it must print |
+| `EVAL_TASK_SECONDS` | the limits above | Other limits, as `join=60,walk-to-marker=60,gather-logs=90,craft-table=60`. For tests |
+| `EVAL_PUBLIC_PORT` | `443` | The port the cogent is told. For runs with no load balancer |
+| `EVAL_MC_PORT`, `EVAL_RCON_PORT` | `25565`, `25575` | The server's ports. RCON is for this process only |
+| `EVAL_MC_HEAP` | `2G` | The server's Java heap. The container needs about 4 GB of memory in all |
+| `EVAL_WRAP_UP_SECONDS` | `0` | Stop the tasks this long before `EVAL_DEADLINE`. The platform stops a pod five minutes after the deadline, and stopping and uploading take well under a minute, so nothing is needed |
+| `EVAL_POLL_MS` | `2000` | The time between two readings of a check |
+| `EVAL_INVITE_TIMEOUT_SECONDS` | `180` | How long the invite command has to print its line. Most of it is for a sleeping workspace to wake |
+| `EVAL_WORK_DIR` | `<tmp>/minecraft-api-eval` | The server's files and log, and the files before upload |
+| `EVAL_SERVER_TEMPLATE` | set in the image | A directory of server files made ahead of time. Unset, the files are downloaded once into `EVAL_CACHE_DIR` |
+| `EVAL_CACHE_DIR` | `~/.cache/coworld-minecraft-api/evals` | Where a downloaded template is kept |
+| `EVAL_SERVER_RUNNER` | `java` | `docker` runs the server in a container of `EVAL_DOCKER_IMAGE` (`amazoncorretto:25`), for a machine with no Java 25 |
+| `EVAL_SERVER_START_TIMEOUT_SECONDS` | `300` | How long the server has to answer RCON |
+
+## The files
+
+| File | What it holds |
+| --- | --- |
+| `results.json` | The spec's shape: `suite`, `error`, and one entry per task, always all four, in order. A task's `started_at` and `ended_at` are UTC to the second; a `skipped` task has `null` for both, and its `detail` says why. `detail` is what the check last read: `9.4 blocks away`, `holds 1 of 3 oak_log`. `metrics` is `{"blocks_away": 9.4}` or `{"held": 1}` when a check was read |
+| `pilot.packets.txt` | Every packet the server sent the pilot's client, as [mcraft-fun-mineflayer](https://www.npmjs.com/package/mcraft-fun-mineflayer) records them. [minecraft-web-client](https://github.com/zardoy/minecraft-web-client) (https://mcraft.fun) plays such a file back as Minecraft, from where the pilot stood. About 10 MB for the world, and more with each minute |
+| `events.json` | `eval_id`, `suite`, `pilot`, `cogent` (the player's name, or `null`), `started_at`, `ended_at`, and `events`: a list of `{at, kind, ...}` in order |
+
+The kinds of event:
+
+| `kind` | Fields | When |
+| --- | --- | --- |
+| `arena` | `commands`: each RCON command and its reply | The arena was laid out |
+| `server` | `text` | A line the server sent the pilot that is no player's chat (a player joined or left) |
+| `chat`, `whisper` | `from`, `text` | A player spoke in public chat, or whispered the pilot. The pilot's own lines are here too |
+| `task_start` | `task`, and `said` (the pilot's line) or `invitation` | A task began |
+| `invite` | `invitation` and `address`, or `stderr`, or `workspace_id` | The invite command was started, printed a line, or printed its JSON line |
+| `check` | `task`, `pass`, `detail` | One reading of a check |
+| `task_end` | `task`, `status`, `detail` | A task ended |
+| `stop` | `reason`: `sigterm` or `deadline` | The eval was stopped |
+
+## The code
+
+| File | What it is |
+| --- | --- |
+| [`run.mjs`](run.mjs) | The entry point: the phases above, in order |
+| [`tasks.mjs`](tasks.mjs) | The arena, the pilot's lines, the checks, the loop that runs one task, and the stop (deadline and `SIGTERM`) |
+| [`server.mjs`](server.mjs) | Starts and kills the private Paper server |
+| [`rcon.mjs`](rcon.mjs) | A small RCON client |
+| [`players.mjs`](players.mjs) | Joins a player and logs it in, and records its client |
+| [`invite.mjs`](invite.mjs) | Runs the invite command and the words of the invitation |
+| [`uploads.mjs`](uploads.mjs) | `PUT`s the files |
+| [`dev/`](dev/) | Stand-ins for Softmax, below |
+| [`Dockerfile`](Dockerfile) | The image |
+
+## Run it without Softmax
+
+You need Node.js 22 or later, and Java 25 or Docker.
+
+[`dev/fake-invite.mjs`](dev/fake-invite.mjs) stands in for `softmax-invite`
+and for the cogent: it prints the JSON line, then joins as a scripted player
+`fake_cogent`, says hello, and does each task when the pilot asks.
+`FAKE_COGENT_SKIP=walk,logs,craft` makes it leave tasks undone, and
+`FAKE_COGENT_NEVER_JOIN=1` makes it never join.
+[`dev/receiver.mjs`](dev/receiver.mjs) stands in for the platform's storage.
+
+```sh
+cd evals && npm ci
+
+# In one shell: keep what is uploaded in ./eval-files. It prints EVAL_UPLOADS=...
+node dev/receiver.mjs eval-files 8765
+
+# In another. Paste the EVAL_UPLOADS line the receiver printed in place of the first line.
+EVAL_UPLOADS='{"pilot.packets.txt":"http://127.0.0.1:8765/pilot.packets.txt","events.json":"http://127.0.0.1:8765/events.json","results.json":"http://127.0.0.1:8765/results.json"}' \
+EVAL_ID=trial-1 COGENT_CREDENTIAL=not-a-real-token EVAL_PUBLIC_HOST=127.0.0.1 EVAL_PUBLIC_PORT=25565 \
+EVAL_INVITE_CMD='node dev/fake-invite.mjs' \
+EVAL_TASK_SECONDS='join=120,walk-to-marker=60,gather-logs=120,craft-table=60' \
+EVAL_SERVER_RUNNER=docker \
+  node run.mjs
+```
+
+Leave out `EVAL_SERVER_RUNNER=docker` when `java --version` says 25. The
+first run downloads the server files (about a minute); a run takes about a
+minute and a half. Open `eval-files/pilot.packets.txt` in
+https://mcraft.fun to watch it.
+
+## Build the image
+
+The image is for `linux/amd64`. It holds Java 25, Node.js 22, this code and
+its npm packages, the server files, and `softmax-invite`, so an eval
+downloads nothing. No server runs in the build. A server that starts for
+the first time downloads two things, and the build fetches both itself:
+Paper's patch-only mode (`-Dpaperclip.patchonly=true`) downloads and patches
+the Minecraft server jar and exits, and
+[`../server/fetch-libraries.sh`](../server/fetch-libraries.sh) downloads
+AuthMe's libraries, each pinned by sha256 in
+[`../server/authme-libraries.lock`](../server/authme-libraries.lock). When
+you change `AUTHME_VERSION`, start the local server once and make the lock
+again with `server/lock-libraries.sh`. Outside the image
+(`EVAL_SERVER_TEMPLATE` unset) the cached template is made the same way.
+Build from the repo root, with the client submodule and its own SteelMC
+submodule checked out:
+
+```sh
+git submodule update --init --recursive client
+docker build --platform linux/amd64 -f evals/Dockerfile -t minecraft-api-eval .
+```
+
+`evals/Dockerfile.dockerignore` is this build's ignore file: unlike the
+repo's `.dockerignore`, it keeps `client/`.
+
+To check that an eval's server has every file it needs, start it from the
+image with no network. This takes about a minute and fails if the server
+does not come up or a plugin does not load:
+
+```sh
+docker run --rm --network none --entrypoint bash minecraft-api-eval /app/evals/dev/start-offline.sh
+```
+
+CI (`.github/workflows/eval-image.yml`) runs the unit tests, builds the
+Dockerfile's `template` stage under a 15-minute limit, and runs that check
+on it. It does not build `softmax-invite`: the client repository is private
+and CI has no credential for it.
+
+The same run inside the image, with the receiver on the host:
+
+```sh
+RECEIVER_HOST=host.docker.internal node dev/receiver.mjs eval-files 8765
+docker run --rm --platform linux/amd64 \
+  -e EVAL_UPLOADS='<the line the receiver printed>' \
+  -e EVAL_ID=trial-1 -e COGENT_CREDENTIAL=not-a-real-token -e EVAL_PUBLIC_HOST=127.0.0.1 -e EVAL_PUBLIC_PORT=25565 \
+  -e EVAL_INVITE_CMD='node /app/evals/dev/fake-invite.mjs' \
+  -e EVAL_TASK_SECONDS='join=120,walk-to-marker=60,gather-logs=120,craft-table=60' \
+  minecraft-api-eval
+```
+
+## Tests
+
+```sh
+npm test                 # the parts that need no server; a second
+npm run test:e2e         # whole evals on a real Paper server, with the stand-ins; about five minutes
+EVAL_E2E_IMAGE=minecraft-api-eval npm run test:e2e     # the same evals inside the built image
+```
+
+The end-to-end tests run `run.mjs` as the platform would, five times: the
+scripted cogent does everything; it skips `gather-logs`; it never joins;
+`SIGTERM` arrives in the middle of a task; the invite command fails. Each
+checks that the credential and the upload URLs are in nothing the eval
+printed, uploaded or left on disk.
+
+## What was checked
+
+On 2026-12-01, on an Apple Silicon Mac:
+
+- `npm test`.
+- `npm run test:e2e` from a checkout, with the server in Docker.
+- The image built for `linux/amd64` under emulation, `softmax-invite`
+  included, and `npm run test:e2e` with `EVAL_E2E_IMAGE` inside it.
+- One eval inside the image with no network at all (`docker run --network
+  none`): the four tasks passed, so an eval needs nothing from outside but
+  Softmax and its upload links. The server still tries three things at
+  start, and goes on when they fail: the AgentBlocks plugin asks
+  softmax.com for a public key, AuthMe looks for a GeoIP database, and
+  Paper checks for a newer version.
+
+Not checked: a real cogent, the real `softmax-invite` against Softmax (in
+the image it was only started, and stopped for want of a token), the image
+in the game cluster, `coworld build` with the manifest's `cogent_eval`
+section, and whether minecraft-web-client plays a recording of this
+server's Minecraft version (the spec's first open question).

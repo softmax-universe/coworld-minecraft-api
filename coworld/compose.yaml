@@ -4,3 +4,11 @@ services:
     platform: linux/amd64
     build:
       context: .
+  # The eval image (../evals). Its build needs the whole repository, with the
+  # client submodule checked out: git submodule update --init --recursive client
+  minecraft-api-eval:
+    image: coworld-minecraft-api-eval:latest
+    platform: linux/amd64
+    build:
+      context: ..
+      dockerfile: evals/Dockerfile
