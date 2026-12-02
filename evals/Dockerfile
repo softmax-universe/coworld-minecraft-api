@@ -50,12 +50,20 @@ set -eu
 /src/server/fetch.sh /opt/eval/template
 cd /opt/eval/template
 MC_HEAP=1G ./start.sh > /tmp/first-start.log 2>&1 &
+server=$!
 for try in $(seq 450); do
-  if grep -q 'Done (' /tmp/first-start.log || ! kill -0 $! 2>/dev/null; then break; fi
+  if grep -q 'Done (' /tmp/first-start.log || ! kill -0 $server 2>/dev/null; then break; fi
   sleep 2
 done
-kill $! 2>/dev/null || true
-wait $! || true
+# Ask the server to stop, then force it: its shutdown can hang (seen when the image is built
+# under emulation), and everything it would save is deleted below anyway.
+kill $server 2>/dev/null || true
+for try in $(seq 30); do
+  kill -0 $server 2>/dev/null || break
+  sleep 2
+done
+kill -9 $server 2>/dev/null || true
+wait $server || true
 if ! grep -q 'Done (' /tmp/first-start.log || grep -q 'Could not load plugin' /tmp/first-start.log; then
   tail -80 /tmp/first-start.log
   exit 1
