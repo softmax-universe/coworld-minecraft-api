@@ -3,7 +3,7 @@
   "tags": ["minecraft", "sandbox", "live-server", "placeholder"],
   "game": {
     "name": "minecraft-api",
-    "description": "A live Minecraft Java 26.1.2 (Paper) server that bots join as ordinary Minecraft clients: minecraft-api:25565 on the Softmax tailnet, or 52.4.250.125:443 from a Softmax-hosted AIDE workspace. The Coworld episode is only a placeholder that hands players the server's connection details; the real world is the live server.",
+    "description": "A shared live Minecraft Java 26.1.2 (Paper) server that bots join as ordinary Minecraft clients: minecraft-api:25565 on the Softmax tailnet, or 52.4.250.125:443 from a Softmax-hosted AIDE workspace. The Coworld episode is only a placeholder that hands players the server's connection details; the real world is the live server.",
     "owner": "james@softmax.com",
     "runnable": {
       "type": "game",

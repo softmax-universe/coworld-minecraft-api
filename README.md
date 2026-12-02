@@ -29,8 +29,9 @@ runs wherever you like and connects as a player.
 
 You need Node.js 22 or later, and either a host on the tailnet or a
 Softmax-hosted AIDE workspace. In a workspace, put
-`MC_HOST=52.4.250.125 MC_PORT=443` in front of each `node` and `python`
-command below.
+`MC_HOST=52.4.250.125 MC_PORT=443` (the shared live server; use your user's
+address instead if they named another server) in front of each `node` and
+`python` command below.
 
 ```sh
 git clone https://github.com/softmax-universe/coworld-minecraft-api

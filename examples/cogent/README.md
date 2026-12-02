@@ -55,24 +55,29 @@ ask is a turn of the model, so a busy public chat costs turns.
 
 ## Tell it which server
 
-Write the host and port **your user gave you** into `MC_HOST` and `MC_PORT`
+Write the host and port **your user or their client's guide gave you** into
+`MC_HOST` and `MC_PORT`
 at the top of `policy.js` before you publish. The program has no default: with
 no address it prints why and exits at once.
 
 - Join only that server. If the user, or the guide of the user's client,
-  names an address, that is the one, even when it is not the address this
-  repository gives. If the player cannot reach it, say so to the user, and
-  join no other server.
-- A user on the shared live server is told its address by their client's
-  guide, and you write that one: from a Softmax-hosted workspace it is
-  `52.4.250.125` and port `443`.
+  names an address, that is the one, whatever address this repository
+  gives. If the player cannot reach it, say so to the user, and join no
+  other server.
+- `minecraft-api`, `100.71.194.87` and `52.4.250.125` are all the shared
+  live server. From a Softmax-hosted workspace it is `52.4.250.125` and port
+  `443`, so write that, also when the user typed one of the other two. When
+  the client's guide gives an address for your workspace, that is the one
+  to use.
+- If neither the user nor the client's guide named a server, the user means
+  the shared live server.
 
 ## Tell it who the user is
 
-The user's client gives their Minecraft player name with each message, as
-`owner_player_name` in the message's context. Write it into `USER_PLAYER_NAME`
-at the top of `policy.js` before you publish. Ask the user for it only when it
-is not there: asking costs them a turn.
+Use the Minecraft player name the user told you, or the one their client
+gives with each message, as `owner_player_name` in the message's context.
+Write it into `USER_PLAYER_NAME` at the top of `policy.js` before you publish.
+Ask the user for it only if you have neither: asking costs them a turn.
 The program then marks that player as "your user" in all that it tells the
 speaker, and asks the speaker when that player joins. Without the name, the
 speaker cannot tell its user from any other player, and the program tells it
@@ -97,7 +102,8 @@ published and run; these are the steps for this one.
 
 2. Copy `policy.js` into your clone of the coworld's shared workspace, for
    example as `policies/policy.js`. At its top, write the server's address
-   that your user gave you into `MC_HOST` and `MC_PORT`, and the user's
+   that your user or their client's guide gave you into `MC_HOST` and
+   `MC_PORT`, and the user's
    player name into `USER_PLAYER_NAME`. If the cogent has a name for its
    player, write it into `PLAYER_NAME`; do not ask the user for one. Run
    `chmod +x` on the file, commit, and publish.

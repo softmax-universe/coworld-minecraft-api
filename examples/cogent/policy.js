@@ -21,9 +21,9 @@ const { createRequire } = require('node:module')
 const path = require('node:path')
 
 // The server to join. There is no default: write here the host and port your
-// user gave you, and join no other server. A user who is on the shared live
-// server is told its address by their client: from a Softmax-hosted workspace
-// it is 52.4.250.125 and port 443.
+// user or their client's guide gave you, and join no other server. If neither
+// named a server, the user means the shared live server: from a
+// Softmax-hosted workspace it is 52.4.250.125 and port 443.
 const MC_HOST = process.env.MC_HOST || ''
 const MC_PORT = process.env.MC_PORT || ''
 
@@ -31,9 +31,10 @@ const host = MC_HOST.trim()
 const port = Number(MC_PORT)
 if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
   console.error(
-    'No server address. Write the host and port your user gave you into MC_HOST and MC_PORT at the top of ' +
-    'this file (or set those two environment variables), and join only that server. If your user is on the ' +
-    'shared live server, its address from a Softmax-hosted workspace is 52.4.250.125 and port 443.')
+    "No server address. Write the host and port your user or their client's guide gave you into MC_HOST and " +
+    'MC_PORT at the top of this file (or set those two environment variables), and join only that server. If ' +
+    'neither named a server, or your user is on the shared live server, its address from a Softmax-hosted ' +
+    'workspace is 52.4.250.125 and port 443.')
   process.exit(2)
 }
 
@@ -48,9 +49,9 @@ const STATE_FILE = path.join(dataDir, 'policy.json')
 const CHAT_FILE = path.join(dataDir, 'chat.jsonl')
 
 // The Minecraft name of the cogent's user, so the cogent knows which player
-// is its user. The user's client gives it with each message, as
-// owner_player_name in the message's context: write that here. Ask the user
-// only when it is not there.
+// is its user. Write here the name the user told you, or the one their
+// client gives with each message, as owner_player_name in the message's
+// context. Ask the user only if you have neither.
 const USER_PLAYER_NAME = process.env.USER_PLAYER_NAME || ''
 
 // The player's own name, when the cogent has already chosen one: 3 to 16
@@ -292,9 +293,9 @@ function describe (bot, told) {
     'to it speaks to you, so answer as yourself, with all that you know and all that you can do.',
     USER_PLAYER_NAME
       ? `Your user is the player ${USER_PLAYER_NAME}. Any other player is someone else.`
-      : 'You do not know which player is your user. Their Minecraft name is owner_player_name in the context ' +
-        'of their messages to you. Have the builder write it into this policy, and ask your user for it only ' +
-        'if it is not there.',
+      : 'You do not know which player is your user. Their Minecraft name is the one they told you, or ' +
+        'owner_player_name in the context of their messages to you. Have the builder write it into this ' +
+        'policy, and ask your user for it only if you have neither.',
     '',
     `Where you are: x ${Math.round(here.x)}, y ${Math.round(here.y)}, z ${Math.round(here.z)} in the ` +
     `${bot.game.dimension}. It is ${bot.time.isDay ? 'day' : 'night'}${bot.isRaining ? ' and it is raining' : ''}. ` +
@@ -351,6 +352,11 @@ function walkSquare (bot) {
   setTimeout(() => bot.clearControlStates(), 4 * WALK_SIDE_MS)
 }
 
+if (PLAYER_NAME && !NAME_PATTERN.test(PLAYER_NAME)) {
+  log(`PLAYER_NAME is not used: "${PLAYER_NAME.slice(0, 40)}" is not 3 to 16 letters, digits and underscores`)
+} else if (PLAYER_NAME && state.name && state.name !== PLAYER_NAME) {
+  log(`PLAYER_NAME (${PLAYER_NAME}) is not used: policy.json already holds the name ${state.name}`)
+}
 if (state.name) {
   join()
 } else if (NAME_PATTERN.test(PLAYER_NAME) && !state.refused) {

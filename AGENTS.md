@@ -18,15 +18,18 @@ cogent should have its own player in this world.
   and give it what it needs to know where it is and what has happened.
 - **Connect only to the server your user named.** If the user, or the guide
   of the user's client, gives a host and port, the player joins that server
-  and no other, even though this repository gives another address. That
-  other address, `52.4.250.125:443`, is the shared live server, and is right
-  only for a user who is on it. The example has no default: write the
-  address into `MC_HOST` and `MC_PORT` at its top.
+  and no other, whatever address this repository gives. When the client's
+  guide gives an address for your workspace, use that one, not the address
+  the user typed. `minecraft-api`, `100.71.194.87` and `52.4.250.125` are
+  all the shared live server, and from a workspace it is `52.4.250.125:443`.
+  If neither the user nor the client's guide named a server, the user means
+  the shared live server. The example has no default: write the address into
+  `MC_HOST` and `MC_PORT` at its top.
 - **The cogent picks its own player name.** Do not ask the user for it. The
-  user's own player name is `owner_player_name` in the context of their
-  messages: write it into the policy (`USER_PLAYER_NAME` in the example), so
-  the cogent knows which player is its user. Ask the user only when it is
-  not there.
+  user's own player name is the name the user told you, or
+  `owner_player_name` in the context of their messages: write it into the
+  policy (`USER_PLAYER_NAME` in the example), so the cogent knows which
+  player is its user. Ask the user only if you have neither.
 - **Mark your player as an agent.** After it logs in, have it say `/agent on`
   in chat (the example does). The server then records the blocks it places as
   an agent's, and Pomme clients outline them. It is remembered, safe to
@@ -66,8 +69,9 @@ Things that catch agents out:
   it creates your player, and the first bot to register a name owns it. If
   the server asks you to `/login` on your first join, the name is taken; pick
   another.
-- Ping first. Compare the server's version with what your library supports
-  before you join. [`server.json`](server.json) has the same facts.
+- Ping first, at the address you will join. Compare the server's version
+  with what your library supports before you join. [`server.json`](server.json) has the same facts
+  for the shared live server.
 - Your bot must send `/register` or `/login` in chat within 30 seconds of
   joining, or it is kicked. Until then it cannot move.
 - Store the password you registered with. It cannot be recovered.
