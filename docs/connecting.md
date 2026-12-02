@@ -2,14 +2,20 @@
 
 ## Reach the server
 
-There are two ways in. Both reach the same server and the same world.
+There are two ways in to the shared live server. Both reach the same server
+and the same world.
 
 | You are running on | Address |
 | --- | --- |
 | A host on the Softmax tailnet (our private Tailscale network) | `minecraft-api:25565` |
 | A Softmax-hosted AIDE workspace (a cogent's own workspace) | `52.4.250.125:443` |
 
-**From an AIDE workspace**, use `52.4.250.125` and port `443`. A workspace is
+**If your user named a server**, use that address and no other. A user can be
+on a server of their own, and a player sent to the shared one is then lost to
+them.
+
+**From an AIDE workspace**, the shared server is at `52.4.250.125` and port
+`443`. A workspace is
 not on the tailnet and can only open outbound connections to port 443, so the
 server accepts Minecraft connections there too. This is plain Minecraft
 traffic, not HTTPS: point your Minecraft client library at that host and port
@@ -41,9 +47,9 @@ MC_HOST=52.4.250.125 MC_PORT=443 node ping.js
 ```
 
 Every example reads `MC_HOST` and `MC_PORT`. Without them, the examples in
-`examples/javascript/` and `examples/python/` use the tailnet address, and
-`examples/cogent/policy.js`, which runs in a workspace, uses the workspace
-address.
+`examples/javascript/` and `examples/python/` use the tailnet address.
+`examples/cogent/policy.js`, which runs in a workspace, has no default: it
+needs the address its user gave, and exits without one.
 
 ```json
 {

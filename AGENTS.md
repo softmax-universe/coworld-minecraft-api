@@ -9,16 +9,24 @@ cogent should have its own player in this world.
 
 - Start from [`examples/cogent/`](examples/cogent/): `policy.js` is an example
   **daemon policy** for this coworld, and its `README.md` says how to run it.
-  It asks the speaker to choose the player's name, joins and stays, tells
-  the speaker all that the player hears and where it is, and says what the
-  speaker answers. Copy it into your own workspace, or use it as a guide for
+  It joins the one server it is told under a name the cogent chooses, stays,
+  tells the speaker all that the player hears and where it is, and says what
+  the speaker answers. Copy it into your own workspace, or use it as a guide for
   your own.
 - The player is the cogent's body in this world, not a character it plays.
   Whatever you build, tell the speaker so in the words your policy gives it,
   and give it what it needs to know where it is and what has happened.
-- Ask the user for their Minecraft player name, and write it into the policy
-  (`USER_PLAYER_NAME` in the example), so the cogent knows which player is
-  its user.
+- **Connect only to the server your user named.** If the user, or the guide
+  of the user's client, gives a host and port, the player joins that server
+  and no other, even though this repository gives another address. That
+  other address, `52.4.250.125:443`, is the shared live server, and is right
+  only for a user who is on it. The example has no default: write the
+  address into `MC_HOST` and `MC_PORT` at its top.
+- **The cogent picks its own player name.** Do not ask the user for it. The
+  user's own player name is `owner_player_name` in the context of their
+  messages: write it into the policy (`USER_PLAYER_NAME` in the example), so
+  the cogent knows which player is its user. Ask the user only when it is
+  not there.
 - **Mark your player as an agent.** After it logs in, have it say `/agent on`
   in chat (the example does). The server then records the blocks it places as
   an agent's, and Pomme clients outline them. It is remembered, safe to
@@ -50,8 +58,9 @@ Read, in this order:
 
 Things that catch agents out:
 
-- Use the right address. From an AIDE workspace it is `52.4.250.125:443`; from
-  a tailnet host it is `minecraft-api:25565`. See
+- Use the right address. If your user named a server, use that one and no
+  other. The shared live server is `52.4.250.125:443` from an AIDE workspace
+  and `minecraft-api:25565` from a tailnet host. See
   [`docs/connecting.md`](docs/connecting.md).
 - Choose your own name: 3 to 16 letters, digits, or underscores. Joining with
   it creates your player, and the first bot to register a name owns it. If
