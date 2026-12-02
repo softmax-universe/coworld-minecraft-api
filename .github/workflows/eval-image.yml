@@ -49,8 +49,9 @@ jobs:
       - name: Build the server template
         timeout-minutes: 15
         run: docker build --target template -f evals/Dockerfile -t eval-template .
+      # As the image's user, who does not own the template's files.
       - name: Start the server from the template with no network
         timeout-minutes: 8
         run: >
-          docker run --rm --network none -v "$PWD/evals/dev:/check:ro"
+          docker run --rm --network none --user 10001:10001 -v "$PWD/evals/dev:/check:ro"
           eval-template bash /check/start-offline.sh
