@@ -8,12 +8,16 @@
 //   SOFTMAX_TOKEN   the credential of the cogent's owner
 //   MC_SERVER       the address the cogent must join, as host:port
 //   MC_NAME         the pilot's player name
-//   EVAL_ID         the eval's ID
 //   INVITE_MESSAGE  what to tell the cogent
-//   INVITE_STAY=1   stay connected after the message is accepted
+//   INVITE_STAY=1   stay connected after the cogent has the message
 // It prints one JSON line on standard output, {"workspace_id": "..."}, when
-// the cogent's workspace has accepted the message, and then stays connected
-// until it is sent SIGTERM. Exiting before that line means it failed.
+// the cogent has the message, and then stays connected until it is sent
+// SIGTERM. Exiting before that line means it failed.
+//
+// It is not given the eval's ID as such: softmax-invite has no use for one,
+// since the cogent keeps one conversation for each user of the client. The
+// rest of the eval's environment reaches the command as it is, EVAL_ID
+// included, which the stand-in in dev/ uses.
 import { spawn } from 'node:child_process'
 import { settledWithin } from './wait.mjs'
 
@@ -51,7 +55,7 @@ function eachLine (stream, onLine) {
  * @param redact takes the secrets out of a text. Every line is passed through it whole, before it is cut short
  * @returns {Promise<{ workspaceId: string | undefined, stop: () => Promise<void> }>}
  */
-export function startInvite ({ command, env = process.env, credential, address, pilotName, evalId, message, timeoutSeconds = 180, signal, onStderr = () => {}, redact = (text) => text, stopWaitMs = KILL_AFTER_MS + 5000, log = () => {} }) {
+export function startInvite ({ command, env = process.env, credential, address, pilotName, message, timeoutSeconds = 180, signal, onStderr = () => {}, redact = (text) => text, stopWaitMs = KILL_AFTER_MS + 5000, log = () => {} }) {
   const { COGENT_CREDENTIAL: _credential, EVAL_UPLOADS: _uploads, ...childEnv } = env
   const child = spawn(command, {
     shell: true,
@@ -64,7 +68,6 @@ export function startInvite ({ command, env = process.env, credential, address, 
       SOFTMAX_TOKEN: credential,
       MC_SERVER: address,
       MC_NAME: pilotName,
-      EVAL_ID: evalId,
       INVITE_MESSAGE: message,
       INVITE_STAY: '1'
     }

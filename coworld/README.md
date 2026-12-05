@@ -101,9 +101,10 @@ gets its own id:
 The Coworld has one league, `Minecraft API` (seed key `default`, id
 `league_9d874e0b-db6f-4823-872a-6f5cfef8387a`, private, made 2026-11-19). It
 holds no competition: its setup was never approved, so it has no ladder and
-runs no episodes. It exists because a cogent's sessions about a Coworld are
-scoped to a Coworld id and a league id. The client in `client/` opens its
-sessions with the id of the `0.1.2` upload (`COWORLD_ID`) and this league. It
+runs no episodes. It exists because the client in `client/` names it: the client tells
+the cogent which Coworld it is a client of, as the id of the `0.1.2` upload
+(`COWORLD_ID`) and this league, and the cogent chooses the user's
+conversation and keeps what it knows by them. It
 did not change when `0.1.3` became canonical and does not need to: AIDE looks
 up the game an upload belongs to and keeps what a cogent knows per game, so
 every version of this Coworld shares one area. The eval on `0.1.3` ran with

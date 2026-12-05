@@ -27,14 +27,16 @@ runs these in order:
    move. All that its client is sent is recorded.
 3. **Runs the invite command**, `softmax-invite` (built from
    [`../client`](../client); `client/SOFTMAX.md` describes it). It signs in
-   with the credential, wakes the cogent, tells it the server's address and
-   the pilot's name, and sends one message as the user: "I'm on the Minecraft
-   server at `<host>:443`, playing as Pilot. It's not the usual server, so
+   with the credential, wakes the cogent, connects to it as the client does
+   (its guide names the server's address, and its `game` sensor reads the
+   address and the pilot's name), and sends one message as the user: "I'm on
+   the Minecraft server at `<host>:443`, playing as Pilot. It's not the usual server, so
    use that address. Would you join it as your own player, and say hello in
    the game chat when you arrive?" It stays connected for the whole
-   eval, and answers the cogent itself with fixed replies: a question gets a
-   fixed text that points back to the user's earlier instructions, and an
-   approval is approved.
+   eval, and answers the cogent itself: a question the cogent asks its user
+   gets a fixed text that points back to the user's earlier instructions.
+   There is nothing else a cogent can ask of the client, and nothing to
+   approve.
 4. **Gives the four tasks**, one after another. Each is one line of public
    chat from the pilot, addressed to the cogent's player by name. Each has a
    check that reads the world over RCON (the server's admin console) every
@@ -81,7 +83,7 @@ The contract's variables are in the spec's table. This image reads them so:
 
 | Variable | Here |
 | --- | --- |
-| `EVAL_ID` | Required. Given to the invite command, and in log lines |
+| `EVAL_ID` | Required. In log lines and in `results.json`. The invite command has no use for it: a cogent keeps one conversation for each user of the client, so every eval of one account shares it |
 | `EVAL_SUITE` | Unset or `tutorial`. Any other name is the top-level `error` |
 | `EVAL_DEADLINE` | Optional. The platform's ceiling, after which it kills the pod. An eval normally ends well before it, when its last task does. If it comes first, the tasks stop then |
 | `COGENT_CREDENTIAL` | Required. Given to the invite command as `SOFTMAX_TOKEN`, and to nothing else |
@@ -260,6 +262,12 @@ On 2026-12-01, on an Apple Silicon Mac:
   start, and goes on when they fail: the AgentBlocks plugin asks
   softmax.com for a public key, AuthMe looks for a GeoIP database, and
   Paper checks for a newer version.
+
+On 2026-12-05 the client moved to AIDE 2 (`client/SOFTMAX.md` says what
+changed in `softmax-invite`: no `EVAL_ID`, no approvals, the server and the
+pilot's name in a sensor). After it only `npm test` was run here. The image
+was not built again and `npm run test:e2e` was not run, so the new
+`softmax-invite` has not been started inside the image.
 
 Not checked: a real cogent, the real `softmax-invite` against Softmax (in
 the image it was only started, and stopped for want of a token), the image

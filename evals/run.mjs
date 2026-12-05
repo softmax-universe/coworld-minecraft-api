@@ -172,7 +172,6 @@ async function runSuite (config) {
     credential: env.COGENT_CREDENTIAL,
     address: config.address,
     pilotName: PILOT,
-    evalId,
     message: invitation,
     timeoutSeconds: config.inviteTimeoutSeconds,
     signal: stop.signal,

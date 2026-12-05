@@ -75,7 +75,7 @@ no address it prints why and exits at once.
 ## Tell it who the user is
 
 Use the Minecraft player name the user told you, or the one their client
-gives with each message, as `owner_player_name` in the message's context.
+gives while they are in a game, as `player_name` in its `game` sensor.
 Write it into `USER_PLAYER_NAME` at the top of `policy.js` before you publish.
 Ask the user for it only if you have neither: asking costs them a turn.
 The program then marks that player as "your user" in all that it tells the
