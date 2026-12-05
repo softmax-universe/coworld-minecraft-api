@@ -327,20 +327,20 @@ test('a setting that is not a number is refused, not taken as no limit', () => {
   assert.throws(() => serverConfig({ EVAL_SERVER_START_TIMEOUT_SECONDS: 'abc' }), /EVAL_SERVER_START_TIMEOUT_SECONDS must be a number/)
 })
 
-const inviteOptions = { credential: 'usr_secret', address: 'h:443', pilotName: 'Pilot', evalId: 'e1', message: 'come and play' }
+const inviteOptions = { credential: 'usr_secret', address: 'h:443', pilotName: 'Pilot', message: 'come and play' }
 
 test('the invite command: its environment, its JSON line, and stopping it', async () => {
   const lines = []
   const invite = await startInvite({
     ...inviteOptions,
-    command: 'echo "$SOFTMAX_TOKEN $MC_SERVER $MC_NAME $EVAL_ID $INVITE_STAY $INVITE_MESSAGE [$COGENT_CREDENTIAL$EVAL_UPLOADS]" >&2; echo \'{"workspace_id":"ws_1"}\'; exec sleep 60',
+    command: 'echo "$SOFTMAX_TOKEN $MC_SERVER $MC_NAME $INVITE_STAY $INVITE_MESSAGE [$COGENT_CREDENTIAL$EVAL_UPLOADS]" >&2; echo \'{"workspace_id":"ws_1"}\'; exec sleep 60',
     env: { PATH: process.env.PATH, COGENT_CREDENTIAL: 'usr_secret', EVAL_UPLOADS: '{"a":"b"}' },
     onStderr: (line) => lines.push(line)
   })
   assert.equal(invite.workspaceId, 'ws_1')
   // The command's two outputs are read apart, so its stderr line can arrive after the JSON line.
   for (let waited = 0; !lines.length && waited < 2000; waited += 10) await sleep(10)
-  assert.deepEqual(lines, ['usr_secret h:443 Pilot e1 1 come and play []'], 'the command gets the token as SOFTMAX_TOKEN and none of the eval\'s own secrets')
+  assert.deepEqual(lines, ['usr_secret h:443 Pilot 1 come and play []'], 'the command gets the token as SOFTMAX_TOKEN and none of the eval\'s own secrets')
   const began = Date.now()
   await invite.stop()
   assert.ok(Date.now() - began < 3000, 'SIGTERM stops it')

@@ -27,14 +27,16 @@ runs these in order:
    move. All that its client is sent is recorded.
 3. **Runs the invite command**, `softmax-invite` (built from
    [`../client`](../client); `client/SOFTMAX.md` describes it). It signs in
-   with the credential, wakes the cogent, tells it the server's address and
-   the pilot's name, and sends one message as the user: "I'm on the Minecraft
-   server at `<host>:443`, playing as Pilot. It's not the usual server, so
+   with the credential, wakes the cogent, connects to it as the client does
+   (its guide names the server's address, and its `game` sensor reads the
+   address and the pilot's name), and sends one message as the user: "I'm on
+   the Minecraft server at `<host>:443`, playing as Pilot. It's not the usual server, so
    use that address. Would you join it as your own player, and say hello in
    the game chat when you arrive?" It stays connected for the whole
-   eval, and answers the cogent itself with fixed replies: a question gets a
-   fixed text that points back to the user's earlier instructions, and an
-   approval is approved.
+   eval, and answers the cogent itself: a question the cogent asks its user
+   gets a fixed text that points back to the user's earlier instructions.
+   There is nothing else a cogent can ask of the client, and nothing to
+   approve.
 4. **Gives the four tasks**, one after another. Each is one line of public
    chat from the pilot, addressed to the cogent's player by name. Each has a
    check that reads the world over RCON (the server's admin console) every
@@ -81,7 +83,7 @@ The contract's variables are in the spec's table. This image reads them so:
 
 | Variable | Here |
 | --- | --- |
-| `EVAL_ID` | Required. Given to the invite command, and in log lines |
+| `EVAL_ID` | Required. In log lines and in `results.json`. The invite command has no use for it: a cogent keeps one conversation for each user of the client, so every eval of one account shares it |
 | `EVAL_SUITE` | Unset or `tutorial`. Any other name is the top-level `error` |
 | `EVAL_DEADLINE` | Optional. The platform's ceiling, after which it kills the pod. An eval normally ends well before it, when its last task does. If it comes first, the tasks stop then |
 | `COGENT_CREDENTIAL` | Required. Given to the invite command as `SOFTMAX_TOKEN`, and to nothing else |
@@ -261,8 +263,30 @@ On 2026-12-01, on an Apple Silicon Mac:
   softmax.com for a public key, AuthMe looks for a GeoIP database, and
   Paper checks for a newer version.
 
-Not checked: a real cogent, the real `softmax-invite` against Softmax (in
-the image it was only started, and stopped for want of a token), the image
-in the game cluster, `coworld build` with the manifest's `cogent_eval`
-section, and whether minecraft-web-client plays a recording of this
+On 2026-12-05 the client moved to AIDE 2 (`client/SOFTMAX.md` says what
+changed in `softmax-invite`: no `EVAL_ID`, no approvals, the server and the
+pilot's name in a sensor). After it, from commit `b316a6b`:
+
+- `npm test`.
+- The image built for `linux/amd64` under emulation with the new
+  `softmax-invite` (`coworld build`, about seven minutes), and uploaded as
+  the non-canonical version `0.1.3.dev1`
+  (`cow_5d8409fa-47a8-4645-a4f4-9ca6298ccc82`). Hosted certification passed.
+- One production eval of that version,
+  `0df77043-58b9-4cf0-945b-12e1d8191a07`: a fresh cogent passed 4 of 4, six
+  and a half minutes from the eval's start to its end. `softmax-invite`
+  signed in, found the workspace, and the cogent had the message a second
+  and a half after the command started.
+- For comparison, the same eval of the canonical `0.1.3`, whose image has
+  the `softmax-invite` of AIDE 1.0.0
+  (`0713889c-15fd-41ce-a3c7-7392bacbcca9`): the command printed "the
+  workspace is still waking" for three minutes, the top-level `error` was
+  "the invite command printed nothing in 180 seconds", and all four tasks
+  were `skipped`. A workspace that speaks AIDE 2 does not answer the old
+  client, so an eval needs an image built from this commit or a later one.
+
+`npm run test:e2e` was not run after the move, from a checkout or inside
+the image.
+
+Not checked: whether minecraft-web-client plays a recording of this
 server's Minecraft version (the spec's first open question).

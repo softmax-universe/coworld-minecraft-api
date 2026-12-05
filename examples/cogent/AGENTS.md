@@ -18,7 +18,7 @@ rules come first, whatever you build:
 2. **The cogent picks its own player name.** Do not ask the user for it.
    Write it into `PLAYER_NAME`, or leave that empty and the program asks the
    speaker. The user's own player name is the name the user told you, or
-   `owner_player_name` in the context of their messages: write it into
+   `player_name` in the `game` sensor of their client: write it into
    `USER_PLAYER_NAME`, and ask the user only if you have neither.
 
 The [notes for the whole repository](../../AGENTS.md) say the rest.

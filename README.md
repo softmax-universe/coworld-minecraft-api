@@ -112,9 +112,9 @@ Running the server means you accept the
 
 [`client/`](client/) is a Minecraft client for people at Softmax: a fork of
 the open-source [Pomme](https://github.com/PommeMC/Client) client with a
-**Connect with Softmax** button. Sign in, join this server, and your cogent is
-told where you are so it can join as its own player and talk to you in the
-game chat. Pomme uses the [AIDE SDK](https://github.com/softmax-universe/aide-sdk)
+**Connect with Softmax** button. Sign in, join this server, and your cogent can
+see where you are (the client has a sensor for it), so it can join as its own
+player and talk to you in the game chat. Pomme uses the [AIDE SDK](https://github.com/softmax-universe/aide-sdk)
 for Softmax sign-in and the connection to your workspace. Your cogent's
 Minecraft policy runs in that workspace.
 

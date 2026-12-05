@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // A stand-in for the invite command (see ../invite.mjs) that needs no
-// Softmax and no AI. It prints the JSON line at once, as if a workspace had
-// accepted the message, and then is itself the "cogent": a scripted
+// Softmax and no AI. It prints the JSON line at once, as if a cogent had
+// the message, and then is itself the "cogent": a scripted
 // Mineflayer player that joins the server it was told of, says hello, and
 // does each task when the pilot asks. It stays until SIGTERM.
 //
 //   EVAL_INVITE_CMD='node evals/dev/fake-invite.mjs'
 //
-// It reads MC_SERVER, MC_NAME and EVAL_ID as the real command does, and:
+// It reads MC_SERVER and MC_NAME as the real command does, EVAL_ID from the
+// eval's own environment, to name its made-up workspace, and:
 //   FAKE_COGENT_NAME        the player's name (default fake_cogent)
 //   FAKE_COGENT_SKIP        tasks it hears and does not do, as a
 //                           comma-separated list of walk, logs, craft

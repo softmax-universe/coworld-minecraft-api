@@ -27,7 +27,7 @@ cogent should have its own player in this world.
   `MC_HOST` and `MC_PORT` at its top.
 - **The cogent picks its own player name.** Do not ask the user for it. The
   user's own player name is the name the user told you, or
-  `owner_player_name` in the context of their messages: write it into the
+  `player_name` in the `game` sensor of their client: write it into the
   policy (`USER_PLAYER_NAME` in the example), so the cogent knows which
   player is its user. Ask the user only if you have neither.
 - **Mark your player as an agent.** After it logs in, have it say `/agent on`
