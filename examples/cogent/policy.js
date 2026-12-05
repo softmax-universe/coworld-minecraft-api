@@ -294,7 +294,8 @@ function describe (bot, told) {
     USER_PLAYER_NAME
       ? `Your user is the player ${USER_PLAYER_NAME}. Any other player is someone else.`
       : 'You do not know which player is your user. Their Minecraft name is the one they told you, or ' +
-        'player_name in their client's game sensor while they are in a world. Have the builder write it into this ' +
+        'player_name in the game sensor of their client while they are in a world. Have the builder write it into ' +
+        'this ' +
         'policy, and ask your user for it only if you have neither.',
     '',
     `Where you are: x ${Math.round(here.x)}, y ${Math.round(here.y)}, z ${Math.round(here.z)} in the ` +
