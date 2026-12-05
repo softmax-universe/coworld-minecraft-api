@@ -50,8 +50,8 @@ const CHAT_FILE = path.join(dataDir, 'chat.jsonl')
 
 // The Minecraft name of the cogent's user, so the cogent knows which player
 // is its user. Write here the name the user told you, or the one their
-// client gives with each message, as owner_player_name in the message's
-// context. Ask the user only if you have neither.
+// client reports while they are in a world, as player_name in its `game`
+// sensor (`aide pull game`). Ask the user only if you have neither.
 const USER_PLAYER_NAME = process.env.USER_PLAYER_NAME || ''
 
 // The player's own name, when the cogent has already chosen one: 3 to 16
@@ -294,7 +294,7 @@ function describe (bot, told) {
     USER_PLAYER_NAME
       ? `Your user is the player ${USER_PLAYER_NAME}. Any other player is someone else.`
       : 'You do not know which player is your user. Their Minecraft name is the one they told you, or ' +
-        'owner_player_name in the context of their messages to you. Have the builder write it into this ' +
+        'player_name in their client's game sensor while they are in a world. Have the builder write it into this ' +
         'policy, and ask your user for it only if you have neither.',
     '',
     `Where you are: x ${Math.round(here.x)}, y ${Math.round(here.y)}, z ${Math.round(here.z)} in the ` +
