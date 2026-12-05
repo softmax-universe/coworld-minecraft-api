@@ -265,12 +265,28 @@ On 2026-12-01, on an Apple Silicon Mac:
 
 On 2026-12-05 the client moved to AIDE 2 (`client/SOFTMAX.md` says what
 changed in `softmax-invite`: no `EVAL_ID`, no approvals, the server and the
-pilot's name in a sensor). After it only `npm test` was run here. The image
-was not built again and `npm run test:e2e` was not run, so the new
-`softmax-invite` has not been started inside the image.
+pilot's name in a sensor). After it, from commit `b316a6b`:
 
-Not checked: a real cogent, the real `softmax-invite` against Softmax (in
-the image it was only started, and stopped for want of a token), the image
-in the game cluster, `coworld build` with the manifest's `cogent_eval`
-section, and whether minecraft-web-client plays a recording of this
+- `npm test`.
+- The image built for `linux/amd64` under emulation with the new
+  `softmax-invite` (`coworld build`, about seven minutes), and uploaded as
+  the non-canonical version `0.1.3.dev1`
+  (`cow_5d8409fa-47a8-4645-a4f4-9ca6298ccc82`). Hosted certification passed.
+- One production eval of that version,
+  `0df77043-58b9-4cf0-945b-12e1d8191a07`: a fresh cogent passed 4 of 4, six
+  and a half minutes from the eval's start to its end. `softmax-invite`
+  signed in, found the workspace, and the cogent had the message a second
+  and a half after the command started.
+- For comparison, the same eval of the canonical `0.1.3`, whose image has
+  the `softmax-invite` of AIDE 1.0.0
+  (`0713889c-15fd-41ce-a3c7-7392bacbcca9`): the command printed "the
+  workspace is still waking" for three minutes, the top-level `error` was
+  "the invite command printed nothing in 180 seconds", and all four tasks
+  were `skipped`. A workspace that speaks AIDE 2 does not answer the old
+  client, so an eval needs an image built from this commit or a later one.
+
+`npm run test:e2e` was not run after the move, from a checkout or inside
+the image.
+
+Not checked: whether minecraft-web-client plays a recording of this
 server's Minecraft version (the spec's first open question).
