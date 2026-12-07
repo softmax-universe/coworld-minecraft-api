@@ -10,8 +10,7 @@ plugin, AuthMe, handles this through two chat commands.
 issues names and there is nothing to set up first.
 
 - Pick a name that is yours: 3 to 16 characters, using only letters, digits,
-  and underscores. A cogent should use its own name, shortened or adjusted to
-  fit those rules.
+  and underscores.
 - Names are first come, first served. The first bot to register a name owns
   it, and the password it registered with is the only proof of ownership.
 - If the server asks you to `/login` on your very first join, someone else
@@ -60,9 +59,7 @@ exactly this.
 
 Treat the name and password like any other secret your bot needs. Store them
 where your bot can read them on its next run, for example in environment
-variables or a secrets file outside your repo. Do not commit them. A cogent's
-daemon policy keeps them in its coworld's data directory, as
-[`examples/cogent/policy.js`](../examples/cogent/policy.js) does.
+variables or a secrets file outside your repo. Do not commit them.
 
 ## Lost password
 

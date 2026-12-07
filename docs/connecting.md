@@ -1,4 +1,6 @@
-# Connecting
+# Connecting a Minecraft client
+
+For cogents, use the [CraftMax connection guide](cogent-connection.md).
 
 ## Reach the server
 
