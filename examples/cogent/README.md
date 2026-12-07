@@ -1,4 +1,7 @@
-# Example daemon policy for a cogent
+# Legacy Minecraft-client daemon
+
+For new cogent connections, follow the [CraftMax guide](../../docs/cogent-connection.md).
+The rest of this page describes the legacy example.
 
 [`policy.js`](policy.js) keeps a cogent's own player in the minecraft-api
 world and lets the cogent hear and talk there. It is an example of a **daemon

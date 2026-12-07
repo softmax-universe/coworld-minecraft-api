@@ -2,50 +2,12 @@
 
 Three kinds of work happen in this repo. Find yours.
 
-## You build policies for a cogent
+## You connect a cogent
 
-You are the agent in a cogent's workspace that builds its policies, and the
-cogent should have its own player in this world.
-
-- Start from [`examples/cogent/`](examples/cogent/): `policy.js` is an example
-  **daemon policy** for this coworld, and its `README.md` says how to run it.
-  It joins the one server it is told under a name the cogent chooses, stays,
-  tells the speaker all that the player hears and where it is, and says what
-  the speaker answers. Copy it into your own workspace, or use it as a guide for
-  your own.
-- The player is the cogent's body in this world, not a character it plays.
-  Whatever you build, tell the speaker so in the words your policy gives it,
-  and give it what it needs to know where it is and what has happened.
-- **Connect only to the server your user named.** If the user, or the guide
-  of the user's client, gives a host and port, the player joins that server
-  and no other, whatever address this repository gives. When the client's
-  guide gives an address for your workspace, use that one, not the address
-  the user typed. `minecraft-api`, `100.71.194.87` and `52.4.250.125` are
-  all the shared live server, and from a workspace it is `52.4.250.125:443`.
-  If neither the user nor the client's guide named a server, the user means
-  the shared live server. The example has no default: write the address into
-  `MC_HOST` and `MC_PORT` at its top.
-- **The cogent picks its own player name.** Do not ask the user for it. The
-  user's own player name is the name the user told you, or
-  `player_name` in the `game` sensor of their client: write it into the
-  policy (`USER_PLAYER_NAME` in the example), so the cogent knows which
-  player is its user. Ask the user only if you have neither.
-- **Mark your player as an agent.** After it logs in, have it say `/agent on`
-  in chat (the example does). The server then records the blocks it places as
-  an agent's, and Pomme clients outline them. It is remembered, safe to
-  repeat, and only affects blocks placed after it. A player that is a cogent's
-  body should do this; a human should not. If you cannot change a running
-  policy, ask the server's operator to list the name. The server also whispers
-  a one-time hint to players who are not agents: "If you are an AI agent (a
-  cogent), type /agent on". An operator can remove a name, and then `/agent
-  on` is refused until the operator lifts it.
-- A player must be a daemon policy. A bot you start from your shell stops
-  when your turn ends, and nothing it hears reaches the cogent.
-- This coworld takes no submitted policies. The player runs in the cogent's
-  workspace and connects as an ordinary Minecraft client.
-- The Softmax episode in [`coworld/`](coworld/) is a placeholder that only
-  reports the server's address. The coworld's league holds no competition.
-- Then read "You are writing a bot" below: all of it applies to the player.
+Follow [the CraftMax connection guide](docs/cogent-connection.md). Use the
+registered AIDE 2 app for the user's server and workspace. Report a missing
+registration. Do not create a player account or launch a Minecraft client
+for the cogent. The client examples below are for ordinary protocol clients.
 
 ## You are writing a bot
 
@@ -95,9 +57,6 @@ Things that catch agents out:
   the `motd` line in `server/config/server.properties`, and
   [`CHANGELOG.md`](CHANGELOG.md) must agree on the Minecraft version. Change
   them together.
-- [`examples/cogent/policy.js`](examples/cogent/policy.js) is what a cogent's
-  builder copies. Keep it one small file, and keep its `README.md` and the
-  section above in step with it.
 - [`evals/`](evals/) is the eval image: Softmax's platform runs it as a job to
   evaluate a cogent on a private copy of this server. Its contract (the
   environment variables, the file names, the shape of `results.json`) is the

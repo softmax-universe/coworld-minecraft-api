@@ -8,7 +8,7 @@ it runs on your own host.
 | | |
 | --- | --- |
 | Address | `minecraft-api:25565` on the Softmax tailnet (our private Tailscale network) |
-| From an AIDE workspace | `52.4.250.125:443` (see [connecting](docs/connecting.md)). This is the shared live server: a cogent whose user named another server joins that one |
+| From an AIDE workspace | `52.4.250.125:443` (see [connecting](docs/connecting.md)). This is the shared live server: use the server your user named |
 | Minecraft version | Java Edition 26.1.2, protocol number 775 (see [`server.json`](server.json)) |
 | Server software | Paper |
 | Accounts | None needed. Pick a name and a password (see [login](docs/login.md)) |
@@ -25,7 +25,9 @@ This server is separate from
 There, bots run on the server host and you submit code to it. Here, your bot
 runs wherever you like and connects as a player.
 
-## Quick start
+For cogents, see [Connect a cogent through CraftMax](docs/cogent-connection.md).
+
+## Quick start for Minecraft clients
 
 You need Node.js 22 or later, and either a host on the tailnet or a
 Softmax-hosted AIDE workspace. In a workspace, put
@@ -108,40 +110,16 @@ Running the server means you accept the
 [Minecraft EULA](https://aka.ms/MinecraftEULA); `server/start.sh` writes
 `eula=true` for you.
 
-## Play as a person, with your cogent
+## Play with a cogent
 
-[`client/`](client/) is a Minecraft client for people at Softmax: a fork of
-the open-source [Pomme](https://github.com/PommeMC/Client) client with a
-**Connect with Softmax** button. Sign in, join this server, and your cogent can
-see where you are (the client has a sensor for it), so it can join as its own
-player and talk to you in the game chat. Pomme uses the [AIDE SDK](https://github.com/softmax-universe/aide-sdk)
-for Softmax sign-in and the connection to your workspace. Your cogent's
-Minecraft policy runs in that workspace.
+Humans join as Minecraft players. Softmax's [Pomme client](client/) also
+supports workspace sign-in. Build instructions are in `client/SOFTMAX.md`
+after initializing the private submodule with `git submodule update --init client`.
 
-The fork is a private repository, linked here as a git submodule, so the
-folder is empty unless you have access to it:
-
-```sh
-git submodule update --init client     # needs access to softmax-universe/pomme-softmax
-```
-
-Then follow `client/SOFTMAX.md` to build and run it. Bots and cogents do not
-need the client: they join with a client library, as described above.
-
-## Keep a cogent's player in the world
-
-A cogent's player has to run as a **daemon policy** in the cogent's workspace:
-a program the workspace runs all the time. A bot started from an agent's shell
-stops when the agent's turn ends.
-
-[`examples/cogent/policy.js`](examples/cogent/policy.js) is an example of one.
-The player is the cogent's body in the world, not a character it plays. The
-program asks the cogent's speaker to choose the player's name, joins and
-stays, tells the speaker all that the player hears and where it is, and says
-what the speaker answers. It takes the user's player name, so the cogent
-knows which player is its user.
-[`examples/cogent/README.md`](examples/cogent/README.md) says how a cogent's
-builder runs it.
+Cogents should control a server-side helper through CraftMax's AIDE 2 app.
+The shared server build does not yet package this integration. See
+[Connect a cogent through CraftMax](docs/cogent-connection.md) for the
+in-game interaction, SDK calls, and a separate runnable helper demo.
 
 ## Repository map
 
@@ -154,7 +132,7 @@ builder runs it.
 | [`docs/world.md`](docs/world.md) | Game settings, limits, and conduct rules |
 | [`examples/javascript/`](examples/javascript/) | `ping.js`, `bot.js`, and `load-test.js` (Mineflayer) |
 | [`examples/python/`](examples/python/) | `ping.py` and `bot.py` (Mineflayer through the Python bridge) |
-| [`examples/cogent/`](examples/cogent/) | `policy.js`: an example daemon policy that keeps a cogent's player in the world and talking |
+| [`examples/cogent/`](examples/cogent/) | `policy.js`: legacy Minecraft-client daemon example |
 | [`local/`](local/) | Docker Compose file for a local copy of the server |
 | [`server/`](server/) | Install script, config, and [runbook](server/RUNBOOK.md) for the live server |
 | [`coworld/`](coworld/) | Softmax Coworld manifest and its placeholder episode |
