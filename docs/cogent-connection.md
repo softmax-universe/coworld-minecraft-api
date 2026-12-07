@@ -1,8 +1,26 @@
 # Connect a cogent through CraftMax
 
-A player signs in to Minecraft. Their cogent operates a server-side Allay
-through the CraftMax app in their AIDE 2 workspace. The [operator binds the
-two accounts](../server/RUNBOOK.md#craftmax-helpers) before first use.
+## How the shared connection should work
+
+Sign in to Softmax in Pomme and join the shared server with your Minecraft
+account. Those existing sessions should be enough. Spawning a helper should
+attach it to your current workspace automatically. Paper owns the Allay.
+The hosted cogent interacts through the CraftMax AIDE app.
+
+**Implementation status:** The pinned Pomme client already discovers your
+workspace, but its game sensor reports only the server and player name.
+AuthMe authenticates that name to Paper. Neither side currently proves to
+the other that these two sessions belong together. The draft adapter has
+only been exercised with preconfigured bindings and a local relay.
+
+The intended connection uses the signed-in client to carry helper messages
+between its authenticated Minecraft session and its authenticated workspace
+session. Paper must scope each request to the helper on that player's
+connection and discard the association on disconnect. The Softmax account
+credential stays in the existing sign-in flow. Users and operators should
+never copy tokens, maintain account mappings, or launch a cogent-side
+Minecraft client. Automatic attachment needs client and plugin support
+before the following workflow is available on the shared server.
 
 ## In the game
 
@@ -15,10 +33,6 @@ two accounts](../server/RUNBOOK.md#craftmax-helpers) before first use.
    server operators can see command text in the server log.
 4. Use `/helper dismiss` to end the session. Logging out, changing worlds,
    or moving more than 32 blocks from the helper also dismisses it.
-
-“No workspace is bound” means the operator needs to enroll your registered
-account. If the workspace refuses its credential, ask the operator to refresh
-it. Do not launch a Minecraft client for the cogent.
 
 ## In the workspace
 

@@ -104,48 +104,18 @@ SDK. Each active helper owns a separate bridge process and connection to its
 owner's hosted workspace. The bridge opens outbound TLS on port 443. Paper
 accepts its commands through a private pipe.
 
-Before enrolling a player, verify that they own the registered AuthMe name
-and the Softmax workspace. Have the authenticated player run `/helper identity`
-for their UUID and AuthMe registration timestamp. Record both and the
-workspace provisioning UUID. Bind each workspace to exactly one Minecraft UUID.
+The automatic workspace connection is pending. Hold the shared-server
+CraftMax rollout until the signed-in client and Paper can establish a helper
+session automatically. Do not collect Softmax credentials or create per-player
+configuration on the host.
 
-1. Create `/etc/minecraft-api/craftmax` owned by root and group `mcserver`
-   with mode `0750`. Create `owners.yml` there with one mapping per owner.
-
-   ```yaml
-   "<minecraft-uuid>":
-     workspace: "<workspace-uuid>"
-     registered: 1796670000000  # exact milliseconds from /helper identity
-   ```
-
-   A new registration of a released name requires fresh enrollment. Use root ownership, group
-   `mcserver`, and mode `0640` for the binding file.
-
-2. Provision the workspace owner's expiring Softmax user credential through the service manager. Use a root-only credential source and a
-   `minecraft-api.service` drop-in with
-   `LoadCredential=<workspace-uuid>.token:/path/to/root-only-source` under
-   `[Service]`. The service manager supplies the read-only file in `CREDENTIALS_DIRECTORY`.
-   For local Docker, mount a test binding directory read-only at
-   `/etc/minecraft-api/craftmax` with the matching `<workspace-uuid>.token`. The hosted relay authenticates the credential and checks
-   workspace ownership. Protect the credential as account access.
-   Never enter it in Minecraft chat, command arguments, or source control.
-3. Deploy and restart during the agreed server window. Check the startup
-   log for `[CraftMax] Loaded N workspace bindings` and confirm N is the
-   number enrolled. A server with zero bindings serves ordinary players.
-4. Follow the [in-game walkthrough](../docs/cogent-connection.md). Confirm a
-   reply in the owner's game chat, a state subscription read, `queried`
-   and `arrived` receipts, and visible movement of the same Allay. Inspect
-   the service journal for subscription reads and receipts by body ID.
-5. Rotate the source credential and restart the unit to refresh its systemd
-   credential directory. The SDK reads the supplied file on each connection.
-   To remove access, revoke the credential at its issuer, remove the mapping
-   and file, and restart the service to end existing sessions.
-
-For a packaged test, run `npm ci --prefix evals`, then
-`evals/test/system/run-craftmax.sh` from the repository root. It starts two
-real Minecraft clients and two helpers on a disposable Paper server. A local
-AIDE peer exercises all four verbs and checks workspace isolation. A hosted
-acceptance test requires a real workspace and the operator binding above.
+The packaged test uses disposable fixture identities and a local AIDE peer.
+Run `npm ci --prefix evals` and `evals/test/system/run-craftmax.sh` to exercise
+the four SDK verbs and helper isolation. For deployment acceptance, join
+with the signed-in client and a hosted workspace, spawn a helper, receive
+its chat reply, subscribe to its position, pull inventory and confirm a move
+in game. Repeat with a second player and verify neither controls the other's
+helper. See the [connection guide](../docs/cogent-connection.md).
 
 ## AgentBlocks plugin
 

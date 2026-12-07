@@ -117,7 +117,7 @@ supports workspace sign-in. Build instructions are in `client/SOFTMAX.md`
 after initializing the private submodule with `git submodule update --init client`.
 
 Cogents should control a server-side helper through CraftMax's AIDE 2 app.
-The operator binds each registered Minecraft account to its owner's workspace. See
+Automatic workspace attachment is pending. See
 [Connect a cogent through CraftMax](docs/cogent-connection.md) for the
 spawn command, in-game chat, SDK calls, and dismissal.
 
