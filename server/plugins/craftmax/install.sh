@@ -20,9 +20,16 @@ echo "$node_sha  node.tar.gz" | sha256sum -c -
 echo '771edc99ccc37e29c6636a630a96e52e5d175893ec0381ff18e40a3acf0fb4af  sdk.tgz' | sha256sum -c -
 tar xzf node.tar.gz "node-v24.14.1-$platform-$arch/bin/node"
 tar xzf sdk.tgz package/dist/index.js package/package.json
-# Paper's bundler emits the versioned server and compile libraries in patch-only mode.
-(cd "$server" && java -Dpaperclip.patchonly=true -jar paper.jar)
-"$here/build.sh" "$server" "$work/CraftMax.jar"
+# The live installer runs as root. Compile in its private staging directory,
+# using verified inputs and fresh Paper libraries instead of the running world's classpath.
+source "$here/../../versions.env"
+mkdir -p paper/plugins
+cp "$server/paper.jar" paper/
+cp "$server/plugins/AuthMe.jar" paper/plugins/
+echo "$PAPER_SHA256  paper/paper.jar" | sha256sum -c -
+echo "$AUTHME_SHA512  paper/plugins/AuthMe.jar" | sha512sum -c -
+(cd paper && java -Dpaperclip.patchonly=true -jar paper.jar)
+"$here/build.sh" "$work/paper" "$work/CraftMax.jar"
 install -d "$server/craftmax-runtime/sdk"
 install -m 0755 "node-v24.14.1-$platform-$arch/bin/node" "$server/craftmax-runtime/node"
 install -m 0644 package/dist/index.js package/package.json "$server/craftmax-runtime/sdk/"
