@@ -50,10 +50,12 @@ try {
   }))
   assert.ok(step, 'owner spawn has a clear movement target')
   const dest = { x: from.x + 2 * step[0], y: from.y + 2 * step[1], z: from.z + 2 * step[2] }
-  assert.equal((await call(a, 'mc_goto', dest)).code, 'arrived')
-  await until(() => JSON.stringify(a.helper.data.pos) !== JSON.stringify(from))
+  const moved = await call(a, 'mc_goto', dest)
+  assert.equal(moved.code, 'arrived')
+  assert.deepEqual(moved.evidence.pos, dest)
+  await until(() => Object.keys(dest).every(key => a.helper.data.pos[key] === dest[key]))
   const entity = await until(() => Object.values(a.entities).find(e => 'h_' + e.uuid === a.helper.body))
-  await until(() => Math.hypot(entity.position.x - dest.x - 0.5, entity.position.y - dest.y, entity.position.z - dest.z - 0.5) < 0.6)
+  await until(() => Math.hypot(entity.position.x - dest.x - 0.5, entity.position.y - dest.y, entity.position.z - dest.z - 0.5) < 0.05)
   const old = a.helper.body
   a.chat('/helper dismiss')
   await until(() => !a.helper)

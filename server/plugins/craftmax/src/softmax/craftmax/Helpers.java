@@ -12,7 +12,7 @@ import org.bukkit.event.*;
 import org.bukkit.event.player.*;
 import org.bukkit.plugin.java.JavaPlugin;
 
-/** One authenticated player, one transient Allay and one workspace bridge per binding. */
+/** Each authenticated game connection controls its own transient Paper Allay. */
 public final class Helpers extends JavaPlugin implements Listener {
     private static final Gson JSON = new GsonBuilder().serializeNulls().create();
     private static final String CHANNEL = "softmax:craftmax";
@@ -187,15 +187,20 @@ public final class Helpers extends JavaPlugin implements Listener {
         void move() {
             Location here = helper.getLocation();
             var delta = target.toVector().subtract(here.toVector());
-            if (delta.lengthSquared() < .25) { finish(movement, "done", "arrived", Map.of("pos", position())); }
-            else if (System.currentTimeMillis() >= deadline) { finish(movement, "timed_out", "deadline_reached", Map.of()); }
+            if (System.currentTimeMillis() >= deadline) { finish(movement, "timed_out", "deadline_reached", Map.of()); }
             else if (owner.getLocation().distanceSquared(target) > 64) { finish(movement, "rejected", "out_of_range", Map.of()); }
             else {
-                var step = delta.normalize().multiply(.3);
+                boolean finalStep = delta.lengthSquared() <= .3 * .3;
+                var step = finalStep ? delta : delta.normalize().multiply(.3);
                 var box = helper.getBoundingBox().shift(step);
-                Location next = here.add(step);
-                if (helper.getWorld().getWorldBorder().isInside(next) && !helper.getWorld().hasCollisionsIn(box) && helper.teleport(next)) return;
-                finish(movement, "failed", "stuck", Map.of("pos", position()));
+                Location next = finalStep ? target : here.add(step);
+                if (!helper.getWorld().getWorldBorder().isInside(next) || helper.getWorld().hasCollisionsIn(box) || !helper.teleport(next)) {
+                    finish(movement, "failed", "stuck", Map.of("pos", position()));
+                } else if (finalStep && helper.getLocation().getBlock().equals(target.getBlock())) {
+                    finish(movement, "done", "arrived", Map.of("pos", position()));
+                } else {
+                    return;
+                }
             }
             movement = null;
         }
