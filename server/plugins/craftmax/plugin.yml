@@ -5,5 +5,5 @@ api-version: '26.1'
 depend: [AuthMe]
 commands:
   helper:
-    description: Spawn, dismiss or talk to your workspace's helper
-    usage: /helper identity | spawn [name] | dismiss | chat <message>
+    description: Spawn or dismiss your workspace's helper
+    usage: /helper spawn [name] | dismiss

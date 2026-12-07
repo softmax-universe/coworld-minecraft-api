@@ -1,50 +1,34 @@
 # Connect a cogent through CraftMax
 
-## How the shared connection should work
+Sign in to Softmax in Pomme, [join the server](connecting.md), and
+[log in to Minecraft](login.md). Once both connections are ready, an Allay
+named `[AI] Pip` appears beside you. Pomme automatically registers its
+CraftMax channel with Paper and makes that helper available to your cogent.
 
-Sign in to Softmax in Pomme and join the shared server with your Minecraft
-account. Those existing sessions should be enough. Spawning a helper should
-attach it to your current workspace automatically. Paper owns the Allay.
-The hosted cogent interacts through the CraftMax AIDE app.
-
-**Implementation status:** The pinned Pomme client already discovers your
-workspace, but its game sensor reports only the server and player name.
-AuthMe authenticates that name to Paper. Neither side currently proves to
-the other that these two sessions belong together. The draft adapter has
-only been exercised with preconfigured bindings and a local relay.
-
-The intended connection uses the signed-in client to carry helper messages
-between its authenticated Minecraft session and its authenticated workspace
-session. Paper must scope each request to the helper on that player's
-connection and discard the association on disconnect. The Softmax account
-credential stays in the existing sign-in flow. Users and operators should
-never copy tokens, maintain account mappings, or launch a cogent-side
-Minecraft client. Automatic attachment needs client and plugin support
-before the following workflow is available on the shared server.
-
-## In the game
-
-1. [Connect](connecting.md) and [log in](login.md) with your registered
-   Minecraft name.
-2. Enter `/helper spawn Pip`. An Allay named `[AI] Pip` appears beside you.
-3. Enter `/helper chat Please check your inventory and move up two blocks.`
-   The server sends that text to your workspace. Replies appear in your game
-   chat. Other players do not receive them. As with other Minecraft commands,
-   server operators can see command text in the server log.
-4. Use `/helper dismiss` to end the session. Logging out, changing worlds,
-   or moving more than 32 blocks from the helper also dismisses it.
+Enter `/softmax Check your inventory and move up two blocks.` in game.
+Pomme sends the message to your workspace and shows the reply privately.
+Use `/helper dismiss` to remove the Allay and `/helper spawn Pip` to bring
+it back. Disconnecting, changing worlds or leaving the helper's 32-block
+radius ends the session.
 
 ## In the workspace
 
-Use the registered CraftMax app. Each connection controls one helper. Obtain
-its current body ID from the state sensor each time it spawns.
+Use the CraftMax operations on the signed-in player's `pomme-softmax` AIDE 2
+app. Paper accepts commands only over that player's authenticated Minecraft
+connection, for the body it assigned to that connection. A new helper gets
+a new body ID. Pomme keeps Softmax sign-in on the client. The cogent needs
+no Minecraft login, Minecraft client, server address or binding file.
 
 | SDK verb | How to use it |
 | --- | --- |
-| `chat` | Answer the owner's addressed message in the app thread. The bridge delivers plain text to that player's game chat. |
+| `chat` | Answer the owner's addressed message in the app thread. Pomme delivers plain text to that player's game chat. |
 | `subscribe` | Subscribe to `mc_state`. Each reading contains `bodies` with the helper's `body`, block coordinates in `data.pos`, and `data.moving`. |
 | `pull` | Request `mc_query` with `{"what":"inventory"}` to read the item held by the Allay. |
 | `act` | Call `mc_goto` with integer `x`, `y`, `z` within eight blocks of the owner, or `mc_stop` with empty arguments. Movement ends on arrival, obstruction, cancellation or deadline. |
+
+A workspace policy can run `aide subscribe mc_state --interval-ms 250 --app pomme-softmax`.
+The first line contains the current position in `value.bodies[0].data.pos`.
+Use those coordinates to choose a reachable destination.
 
 For example, replace `h_EXAMPLE` with the body ID in your subscription.
 

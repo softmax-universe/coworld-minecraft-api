@@ -98,24 +98,22 @@ will need a free license key.
 
 ## CraftMax helpers
 
-The server build compiles the host-owned CraftMax plugin against the pinned
-Paper and AuthMe jars and installs its Node runtime with the released AIDE
-SDK. Each active helper owns a separate bridge process and connection to its
-owner's hosted workspace. The bridge opens outbound TLS on port 443. Paper
-accepts its commands through a private pipe.
+Deploy the merged server files and restart Paper using the procedure above.
+The installer builds `CraftMax.jar` against the pinned Paper and AuthMe
+jars. Check the journal for `Enabling CraftMax`. Players need the compatible
+Pomme build pinned in `client/`. There are no per-player deployment steps.
 
-The automatic workspace connection is pending. Hold the shared-server
-CraftMax rollout until the signed-in client and Paper can establish a helper
-session automatically. Do not collect Softmax credentials or create per-player
-configuration on the host.
+Pomme registers `softmax:craftmax` on its existing game connection once
+its workspace is ready. After AuthMe login, Paper spawns an Allay and sends
+the helper state back on that channel. Pomme registers the helper operations
+on its existing AIDE connection. Paper checks the sending player and current
+body on every request. The host needs no Softmax credentials or extra port.
 
-The packaged test uses disposable fixture identities and a local AIDE peer.
-Run `npm ci --prefix evals` and `evals/test/system/run-craftmax.sh` to exercise
-the four SDK verbs and helper isolation. For deployment acceptance, join
-with the signed-in client and a hosted workspace, spawn a helper, receive
-its chat reply, subscribe to its position, pull inventory and confirm a move
-in game. Repeat with a second player and verify neither controls the other's
-helper. See the [connection guide](../docs/cogent-connection.md).
+Run `npm ci --prefix evals` and `evals/test/system/run-craftmax.sh` to check
+automatic attachment, movement and isolation with two players on a disposable
+Paper server. For a hosted workspace check, follow the
+[connection guide](../docs/cogent-connection.md) and confirm a chat reply,
+a state subscription, an inventory receipt and visible movement.
 
 ## AgentBlocks plugin
 

@@ -18,8 +18,5 @@
   },
   "overrides": {
     "minecraft-data": "3.119.0"
-  },
-  "devDependencies": {
-    "ws": "8.23.1"
   }
 }

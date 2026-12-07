@@ -81,7 +81,7 @@ async function prepareTemplate (config, log) {
   }
   let pinned = ''
   for (const name of ['versions.env', 'fetch.sh', 'fetch-libraries.sh', 'authme-libraries.lock',
-    ...['install.sh', 'build.sh', 'plugin.yml', 'bridge.mjs', 'src/softmax/craftmax/Helpers.java'].map(name => 'plugins/craftmax/' + name)]) {
+    ...['install.sh', 'build.sh', 'plugin.yml', 'src/softmax/craftmax/Helpers.java'].map(name => 'plugins/craftmax/' + name)]) {
     pinned += await readFile(path.join(REPO_SERVER_DIR, name), 'utf8')
   }
   const key = createHash('sha256').update(pinned).update(config.runner).digest('hex').slice(0, 12)

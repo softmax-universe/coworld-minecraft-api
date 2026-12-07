@@ -2,14 +2,11 @@ package softmax.craftmax;
 
 import com.google.gson.*;
 import fr.xephi.authme.api.v3.AuthMeApi;
-import java.io.*;
-import java.nio.file.*;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
-import java.util.concurrent.ArrayBlockingQueue;
 import net.kyori.adventure.text.Component;
 import org.bukkit.*;
 import org.bukkit.command.*;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.player.*;
@@ -18,34 +15,41 @@ import org.bukkit.plugin.java.JavaPlugin;
 /** One authenticated player, one transient Allay and one workspace bridge per binding. */
 public final class Helpers extends JavaPlugin implements Listener {
     private static final Gson JSON = new GsonBuilder().serializeNulls().create();
-    private record Binding(UUID workspace, long registered) {}
-    private Path bindingFile;
+    private static final String CHANNEL = "softmax:craftmax";
     private final Map<UUID, Session> sessions = new HashMap<>();
-    private Path credentials;
+    private final Set<UUID> dismissed = new HashSet<>();
 
     @Override public void onEnable() {
-        Path directory = Path.of(System.getenv().getOrDefault("CRAFTMAX_BINDINGS_DIR", "/etc/minecraft-api/craftmax"));
-        credentials = Path.of(System.getenv().getOrDefault("CREDENTIALS_DIRECTORY", directory.toString()));
-        bindingFile = directory.resolve("owners.yml");
+        var messenger = getServer().getMessenger();
+        messenger.registerOutgoingPluginChannel(this, CHANNEL);
+        messenger.registerIncomingPluginChannel(this, CHANNEL, (channel, player, bytes) -> {
+            var session = sessions.get(player.getUniqueId());
+            if (session == null || bytes.length > 2048 || !AuthMeApi.getInstance().isAuthenticated(player)) return;
+            try {
+                var request = JSON.fromJson(new String(bytes, StandardCharsets.UTF_8), Request.class);
+                if (request != null && request.id() > 0
+                        && request.deadline_s() >= 1 && request.deadline_s() <= 60 && request.op() != null) {
+                    if (session.body().equals(request.body())) session.handle(request);
+                    else session.finish(request.id(), "rejected", "foreign_body", Map.of());
+                }
+            } catch (JsonParseException ignored) { /* Discard invalid plugin messages. */ }
+        });
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, () -> List.copyOf(sessions.values()).forEach(Session::tick), 1, 2);
-        getLogger().info("Loaded " + bindings().size() + " workspace bindings");
+        getServer().getScheduler().runTaskTimer(this, () -> {
+            for (Player player : getServer().getOnlinePlayers()) {
+                if (player.getListeningPluginChannels().contains(CHANNEL) && !sessions.containsKey(player.getUniqueId())
+                        && !dismissed.contains(player.getUniqueId()) && AuthMeApi.getInstance().isAuthenticated(player))
+                    spawn(player, "Pip");
+            }
+        }, 1, 20);
     }
 
-    private Map<UUID, Binding> bindings() {
-        Map<UUID, Binding> owners = new HashMap<>();
-        if (Files.notExists(bindingFile)) return owners;
-        var config = new YamlConfiguration();
-        try { config.load(bindingFile.toFile()); }
-        catch (Exception e) { throw new IllegalStateException("Cannot load CraftMax owner bindings", e); }
-        Set<UUID> assigned = new HashSet<>();
-        for (String key : config.getKeys(false)) {
-            UUID workspace = UUID.fromString(config.getString(key + ".workspace"));
-            long registered = config.getLong(key + ".registered");
-            if (registered <= 0 || !assigned.add(workspace)) throw new IllegalArgumentException("Invalid CraftMax owner binding");
-            owners.put(UUID.fromString(key), new Binding(workspace, registered));
-        }
-        return owners;
+    private record Request(String body, long id, String op, int deadline_s, JsonObject args) {}
+
+    private void spawn(Player player, String name) {
+        sessions.put(player.getUniqueId(), new Session(player, name));
+        player.sendMessage("Spawned " + name + ". Use /softmax <message> to talk to your cogent.");
     }
 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
@@ -56,47 +60,34 @@ public final class Helpers extends JavaPlugin implements Listener {
         Session session = sessions.get(owner.getUniqueId());
         if (args.length == 0) return false;
         switch (args[0]) {
-            case "identity" -> owner.sendMessage("CraftMax identity: " + owner.getUniqueId() + " " + registration(owner));
             case "spawn" -> {
                 String name = args.length == 1 ? "Pip" : args[1];
                 if (args.length > 2 || !name.matches("[A-Za-z][A-Za-z0-9_]{0,15}")) return false;
                 if (session != null) { owner.sendMessage("Your helper is already here."); return true; }
-                Binding binding = bindings().get(owner.getUniqueId());
-                if (binding == null || binding.registered() != registration(owner)) {
-                    owner.sendMessage("No workspace is bound to this Minecraft registration."); return true;
+                if (!owner.getListeningPluginChannels().contains(CHANNEL)) {
+                    owner.sendMessage("Join with Pomme signed in to Softmax to use CraftMax."); return true;
                 }
-                UUID workspace = binding.workspace();
-                if (!Files.isReadable(credentials.resolve(workspace + ".token"))) {
-                    owner.sendMessage("The workspace credential is unavailable."); return true;
-                }
-                try {
-                    var helper = new Session(owner, workspace, name);
-                    sessions.put(owner.getUniqueId(), helper);
-                    owner.sendMessage("Spawned " + name + ". Use /helper chat <message>.");
-                } catch (IOException e) {
-                    getLogger().warning("Could not start workspace bridge: " + e.getClass().getSimpleName());
-                    owner.sendMessage("Could not start the workspace bridge.");
-                }
+                dismissed.remove(owner.getUniqueId());
+                spawn(owner, name);
             }
-            case "dismiss" -> { if (session != null) session.close(); }
-            case "chat" -> {
-                if (session == null) { owner.sendMessage("Spawn your helper first."); return true; }
-                if (args.length < 2) return false;
-                String text = String.join(" ", Arrays.copyOfRange(args, 1, args.length));
-                if (text.length() > 512) { owner.sendMessage("Use at most 512 characters."); return true; }
-                session.send(Map.of("type", "chat", "text", text));
-            }
+            case "dismiss" -> { dismissed.add(owner.getUniqueId()); if (session != null) session.close(); }
             default -> { return false; }
         }
         return true;
     }
 
-    private long registration(Player player) {
-        return AuthMeApi.getInstance().getPlayerInfo(player.getName()).orElseThrow().getRegistrationDate().toEpochMilli();
+    @EventHandler public void quit(PlayerQuitEvent event) {
+        dismiss(event.getPlayer()); dismissed.remove(event.getPlayer().getUniqueId());
     }
-
-    @EventHandler public void quit(PlayerQuitEvent event) { dismiss(event.getPlayer()); }
-    @EventHandler public void worldChange(PlayerChangedWorldEvent event) { dismiss(event.getPlayer()); }
+    @EventHandler public void unregister(PlayerUnregisterChannelEvent event) {
+        if (event.getChannel().equals(CHANNEL)) dismiss(event.getPlayer());
+    }
+    @EventHandler public void worldChange(PlayerChangedWorldEvent event) {
+        if (sessions.containsKey(event.getPlayer().getUniqueId())) {
+            dismissed.add(event.getPlayer().getUniqueId());
+            dismiss(event.getPlayer());
+        }
+    }
     @EventHandler(ignoreCancelled = true) public void interact(PlayerInteractEntityEvent event) {
         if (sessions.values().stream().anyMatch(s -> s.helper.equals(event.getRightClicked()))) event.setCancelled(true);
     }
@@ -109,18 +100,13 @@ public final class Helpers extends JavaPlugin implements Listener {
     private final class Session {
         final Player owner;
         final Allay helper;
-        final Process bridge;
-        final ArrayBlockingQueue<String> outbound = new ArrayBlockingQueue<>(32);
-        final ArrayBlockingQueue<JsonObject> inbound = new ArrayBlockingQueue<>(32);
-        final Thread writer;
         final String name;
-        volatile boolean disconnected;
-        String movement;
+        Long movement;
         Location target;
         long deadline;
         String previousState;
 
-        Session(Player owner, UUID workspace, String name) throws IOException {
+        Session(Player owner, String name) {
             this.owner = owner;
             this.name = name;
             this.helper = owner.getWorld().spawn(owner.getLocation(), Allay.class, a -> {
@@ -133,75 +119,51 @@ public final class Helpers extends JavaPlugin implements Listener {
                 a.setAI(false);
                 a.setGravity(false);
             });
-            Path runtime = Path.of(System.getenv().getOrDefault("CRAFTMAX_RUNTIME", "craftmax-runtime")).toAbsolutePath();
-            try {
-                var child = new ProcessBuilder(runtime.resolve("node").toString(), runtime.resolve("bridge.mjs").toString(),
-                    workspace.toString(), "h_" + helper.getUniqueId(), credentials.resolve(workspace + ".token").toString())
-                    .redirectError(ProcessBuilder.Redirect.INHERIT);
-                child.environment().clear();
-                String relay = System.getenv("CRAFTMAX_RELAY_ORIGIN");
-                if (relay != null) child.environment().put("CRAFTMAX_RELAY_ORIGIN", relay);
-                bridge = child.start();
-            } catch (IOException e) { helper.remove(); throw e; }
-            writer = Thread.startVirtualThread(() -> {
-                try (var out = bridge.outputWriter()) {
-                    while (!disconnected) { out.write(outbound.take()); out.newLine(); out.flush(); }
-                } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-                catch (IOException e) { disconnected = true; }
-            });
-            Thread.startVirtualThread(() -> {
-                try (var in = bridge.inputReader()) {
-                    String line;
-                    while ((line = in.readLine()) != null && inbound.offer(JsonParser.parseString(line).getAsJsonObject())) {}
-                } catch (IOException | JsonParseException e) { getLogger().warning("CraftMax bridge stream closed"); }
-                finally { disconnected = true; }
-            });
         }
 
-        void send(Object payload) { if (!outbound.offer(JSON.toJson(payload))) disconnected = true; }
+        String body() { return "h_" + helper.getUniqueId(); }
+        void send(Object event) {
+            owner.sendPluginMessage(Helpers.this, CHANNEL, JSON.toJson(event).getBytes(StandardCharsets.UTF_8));
+        }
         void close() {
             sessions.remove(owner.getUniqueId(), this);
-            disconnected = true;
-            writer.interrupt();
-            bridge.destroyForcibly();
+            if (owner.isOnline()) send(Map.of("type", "closed", "body", body()));
             helper.remove();
         }
         Map<String, Integer> position() {
             Location pos = helper.getLocation();
             return Map.of("x", pos.getBlockX(), "y", pos.getBlockY(), "z", pos.getBlockZ());
         }
-        void finish(String id, String status, String code, Object evidence) {
-            send(Map.of("type", "result", "id", id, "result", Map.of("status", status, "code", code, "evidence", evidence)));
+        void finish(long id, String status, String code, Object evidence) {
+            send(Map.of("type", "result", "body", body(), "id", id, "result", Map.of("status", status, "code", code, "evidence", evidence)));
         }
         void tick() {
-            if (disconnected || !bridge.isAlive() || !helper.isValid() || !AuthMeApi.getInstance().isAuthenticated(owner)
+            if (!helper.isValid() || !AuthMeApi.getInstance().isAuthenticated(owner)
                     || !owner.getWorld().equals(helper.getWorld()) || owner.getLocation().distanceSquared(helper.getLocation()) > 32 * 32) {
-                owner.sendMessage("Your helper disconnected."); close(); return;
+                dismissed.add(owner.getUniqueId()); owner.sendMessage("Your helper disconnected."); close(); return;
             }
-            for (JsonObject msg; (msg = inbound.poll()) != null;) handle(msg);
             if (movement != null) move();
             var state = Map.of("pos", position(), "moving", movement != null);
             String fingerprint = JSON.toJson(state);
-            if (!fingerprint.equals(previousState)) { previousState = fingerprint; send(Map.of("type", "state", "data", state)); }
+            if (!fingerprint.equals(previousState)) { previousState = fingerprint; send(Map.of("type", "state", "body", body(), "data", state)); }
         }
-        void handle(JsonObject msg) {
-            String op = msg.get("op").getAsString();
-            if (op.equals("reply") || op.equals("notice")) {
-                String text = msg.get("text").getAsString().replaceAll("[\\p{Cntrl}§]", " ");
-                owner.sendMessage(Component.text(name + ": " + text));
-                return;
-            }
-            String id = msg.get("id").getAsString();
-            long expires = msg.get("expires").getAsLong();
-            if (expires <= System.currentTimeMillis()) { finish(id, "timed_out", "deadline_reached", Map.of()); return; }
+        void handle(Request request) {
+            long id = request.id();
+            String op = request.op();
+            JsonObject args = request.args();
+            if (args == null) { finish(id, "rejected", "invalid", Map.of()); return; }
             switch (op) {
                 case "mc_query" -> {
+                    if (args.size() != 1 || !new JsonPrimitive("inventory").equals(args.get("what"))) {
+                        finish(id, "rejected", "invalid", Map.of()); return;
+                    }
                     var item = helper.getEquipment().getItemInMainHand();
                     var inventory = item.isEmpty() ? List.of() : List.of(Map.of("item", item.getType().getKey().toString(), "count", item.getAmount()));
                     finish(id, "done", "queried", Map.of("what", "inventory", "inventory", inventory));
                 }
                 case "mc_stop" -> {
-                    var evidence = new HashMap<String, String>();
+                    if (!args.isEmpty()) { finish(id, "rejected", "invalid", Map.of()); return; }
+                    var evidence = new HashMap<String, Long>();
                     evidence.put("cancelled", movement);
                     if (movement != null) finish(movement, "cancelled", "stopped", Map.of());
                     movement = null;
@@ -209,10 +171,15 @@ public final class Helpers extends JavaPlugin implements Listener {
                 }
                 case "mc_goto" -> {
                     if (movement != null) { finish(id, "rejected", "busy", Map.of()); return; }
-                    JsonObject a = msg.getAsJsonObject("args");
+                    JsonObject a = args;
+                    if (!a.keySet().equals(Set.of("x", "y", "z")) || a.entrySet().stream().anyMatch(e ->
+                            !e.getValue().isJsonPrimitive() || !e.getValue().getAsJsonPrimitive().isNumber()
+                            || !Double.isFinite(e.getValue().getAsDouble()) || e.getValue().getAsDouble() != e.getValue().getAsInt())) {
+                        finish(id, "rejected", "invalid", Map.of()); return;
+                    }
                     Location dest = new Location(owner.getWorld(), a.get("x").getAsDouble() + .5, a.get("y").getAsDouble(), a.get("z").getAsDouble() + .5);
                     if (owner.getLocation().distanceSquared(dest) > 64) { finish(id, "rejected", "out_of_range", Map.of()); return; }
-                    target = dest; deadline = expires; movement = id;
+                    target = dest; deadline = System.currentTimeMillis() + request.deadline_s() * 1000L; movement = id;
                 }
                 default -> finish(id, "rejected", "unsupported", Map.of());
             }

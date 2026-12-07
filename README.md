@@ -117,7 +117,7 @@ supports workspace sign-in. Build instructions are in `client/SOFTMAX.md`
 after initializing the private submodule with `git submodule update --init client`.
 
 Cogents should control a server-side helper through CraftMax's AIDE 2 app.
-Automatic workspace attachment is pending. See
+Pomme attaches the signed-in player’s workspace automatically. See
 [Connect a cogent through CraftMax](docs/cogent-connection.md) for the
 spawn command, in-game chat, SDK calls, and dismissal.
 
