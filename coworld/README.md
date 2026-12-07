@@ -70,8 +70,8 @@ uv run --project "$METTA" coworld run-episode coworld/dist/coworld_manifest.json
 uv run --project "$METTA" coworld certify coworld/dist/coworld_manifest.json
 ```
 
-`coworld next-version` prints the version after the newest uploaded one. Step 1 was last run on 2026-12-02 from
-commit `d4ba08d`, as version `0.1.3`, with the monorepo at `f8986f1`. The build runs `docker compose build --pull` for both services, so it builds the eval image again:
+`coworld next-version` prints the version after the newest uploaded one. Step 1 was last run on 2026-12-05 from
+commit `a65968f`, as version `0.1.4`, with the monorepo at `f8986f1`. The build runs `docker compose build --pull` for both services, so it builds the eval image again:
 about ten minutes under emulation when nothing is cached. The manifest it writes names each image by a content tag,
 `coworld-minecraft-api:coworld-<id>` and `coworld-minecraft-api-eval:coworld-<id>`.
 
@@ -93,7 +93,8 @@ gets its own id:
 
 | Version | Id | Built from | Notes |
 | --- | --- | --- | --- |
-| 0.1.3 (canonical) | `cow_40489bd5-7703-49da-be11-0477c3bd70cb` | `d4ba08d` | Adds the cogent eval (`cogent_eval`). Hosted certification passed 2026-12-02, and production eval `213d16ca-0a96-4ab5-86f8-0322b97ed60c`, asked for by name, passed 4 of 4 |
+| 0.1.4 (canonical) | `cow_01d096ba-08f5-408a-9484-16d32fbd4032` | `a65968f` | The eval image's `softmax-invite` speaks AIDE 2, as workspaces do since 2026-12-05. Hosted certification passed 2026-12-05, and production eval `a95dce83-15f7-457c-84a0-4a14fb1d6063`, asked for by name, passed 4 of 4 |
+| 0.1.3 | `cow_40489bd5-7703-49da-be11-0477c3bd70cb` | `d4ba08d` | Adds the cogent eval (`cogent_eval`). Hosted certification passed 2026-12-02, and production eval `213d16ca-0a96-4ab5-86f8-0322b97ed60c`, asked for by name, passed 4 of 4. Its eval image has the `softmax-invite` of AIDE 1.0.0, which a workspace no longer answers: eval `0713889c-15fd-41ce-a3c7-7392bacbcca9` of it on 2026-12-05 could not invite the cogent |
 | 0.1.2 | `cow_b215970c-4bc2-4da6-b7cb-611f7501ca50` | `3150f9b` | Adds the AIDE workspace address, `52.4.250.125:443`. Hosted certification passed 2026-11-19. The client still names this id (see below) |
 | 0.1.1 | `cow_d6abf14f-c510-422b-9342-7a2ee5d72f5e` | `33bd850` | Player limit 32. Describes the server as tailnet-only |
 | 0.1.0 | `cow_aa7b67fa-c211-415f-b380-3714da411c75` | `08a8c24` | First upload. Player limit 64 |
@@ -105,9 +106,9 @@ runs no episodes. It exists because the client in `client/` names it: the client
 the cogent which Coworld it is a client of, as the id of the `0.1.2` upload
 (`COWORLD_ID`) and this league, and the cogent chooses the user's
 conversation and keeps what it knows by them. It
-did not change when `0.1.3` became canonical and does not need to: AIDE looks
+did not change when `0.1.3` or `0.1.4` became canonical and does not need to: AIDE looks
 up the game an upload belongs to and keeps what a cogent knows per game, so
-every version of this Coworld shares one area. The eval on `0.1.3` ran with
+every version of this Coworld shares one area. The evals on `0.1.3` and `0.1.4` ran with
 the client still naming the `0.1.2` id.
 
 Upload a new version whenever `server.json` changes, so the placeholder
@@ -132,7 +133,7 @@ images are already pushed.
 
 An upload whose version is higher than the canonical version becomes canonical, at once or when its hosted checks
 pass. To add a version that stays non-canonical, build it with a version that sorts below the canonical one, such
-as `0.1.3.dev1` under canonical `0.1.3`. The upload prints the new version's `cow_...` id; an eval names that id to run
+as `0.1.4.dev1` under canonical `0.1.4`. The upload prints the new version's `cow_...` id; an eval names that id to run
 this version.
 
 Add `--visibility private` to the first upload to keep the Coworld visible only to the uploader and the Softmax team.
