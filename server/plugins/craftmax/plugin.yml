@@ -1,0 +1,9 @@
+name: CraftMax
+main: softmax.craftmax.Helpers
+version: 0.1.0
+api-version: '26.1'
+depend: [AuthMe]
+commands:
+  helper:
+    description: Spawn or dismiss your workspace's helper
+    usage: /helper spawn [name] | dismiss

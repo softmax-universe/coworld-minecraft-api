@@ -34,6 +34,8 @@ echo "$AGENTBLOCKS_SHA256  $server_dir/plugins/AgentBlocks.jar" | sha256sum -c -
 curl -fsSL -o "$server_dir/plugins/SimpleSpectate.jar" "$SIMPLESPECTATE_URL"
 echo "$SIMPLESPECTATE_SHA512  $server_dir/plugins/SimpleSpectate.jar" | sha512sum -c -
 
+"$here/plugins/craftmax/install.sh" "$server_dir"
+
 cp -R "$here/config/." "$server_dir/"
 cp "$here/start.sh" "$server_dir/start.sh"
 chmod +x "$server_dir/start.sh"
