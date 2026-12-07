@@ -6,8 +6,11 @@ FROM amazoncorretto:25
 RUN dnf install -y tar gzip && dnf clean all
 
 COPY server /src/server
-RUN /src/server/fetch.sh /opt/minecraft-api
+RUN /src/server/fetch.sh /opt/minecraft-api \
+ && mv /opt/minecraft-api/craftmax-runtime /usr/local/lib/craftmax \
+ && cp /opt/minecraft-api/plugins/CraftMax.jar /usr/local/lib/craftmax/
+ENV CRAFTMAX_RUNTIME=/usr/local/lib/craftmax
 
 WORKDIR /opt/minecraft-api
 EXPOSE 25565
-CMD ["/opt/minecraft-api/start.sh"]
+CMD ["sh", "-ec", "cp /usr/local/lib/craftmax/CraftMax.jar plugins/CraftMax.jar && exec ./start.sh"]

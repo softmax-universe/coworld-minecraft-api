@@ -10,7 +10,7 @@ Operator tasks for the live server. Bot authors do not need this file.
 | Tailnet name | `minecraft-api` |
 | Server files | `/opt/minecraft-api` (world in `world/`, login database in `plugins/AuthMe/`) |
 | Service | `minecraft-api.service`, runs as user `mcserver` |
-| Plugins | `/opt/minecraft-api/plugins/`: `AuthMe.jar`, `AgentBlocks.jar` and `SimpleSpectate.jar` (all fetched and checksum-checked by `fetch.sh`; versions in `versions.env`). AgentBlocks data: `plugins/AgentBlocks/` |
+| Plugins | `/opt/minecraft-api/plugins/`: `AuthMe.jar`, `AgentBlocks.jar`, `CraftMax.jar` and `SimpleSpectate.jar` (all fetched and checksum-checked by `fetch.sh`; versions in `versions.env`). AgentBlocks data: `plugins/AgentBlocks/` |
 | Backups | `/var/backups/minecraft-api`, daily at 10:00 UTC, kept 7 days |
 | Admin console | `mc-rcon "<command>"` on the host, as root |
 | Repo checkout on the host | `~ec2-user/coworld-minecraft-api` |
@@ -79,6 +79,7 @@ there too.
 
 | Plugin | What it is for |
 | --- | --- |
+| CraftMax | Owner-bound Allay helpers and the AIDE workspace bridge |
 | AuthMe | Password login for player names (see `docs/login.md`) |
 | SimpleSpectate | `/spectate <player>` for operators |
 | AgentBlocks | Records who placed each block (see "AgentBlocks plugin" below) |
@@ -94,6 +95,57 @@ before pinning it. The 2.1 jar was checked on 2026-11-20: it reads and writes
 only its own folder, runs no other programs, and its one network call asks
 Modrinth for the newest version number. Its Modrinth page says a later version
 will need a free license key.
+
+## CraftMax helpers
+
+The server build compiles the host-owned CraftMax plugin against the pinned
+Paper and AuthMe jars and installs its Node runtime with the released AIDE
+SDK. Each active helper owns a separate bridge process and connection to its
+owner's hosted workspace. The bridge opens outbound TLS on port 443. Paper
+accepts its commands through a private pipe.
+
+Before enrolling a player, verify that they own the registered AuthMe name
+and the Softmax workspace. Have the authenticated player run `/helper identity`
+for their UUID and AuthMe registration timestamp. Record both and the
+workspace provisioning UUID. Bind each workspace to exactly one Minecraft UUID.
+
+1. Create `/etc/minecraft-api/craftmax` owned by root and group `mcserver`
+   with mode `0750`. Create `owners.yml` there with one mapping per owner.
+
+   ```yaml
+   "<minecraft-uuid>":
+     workspace: "<workspace-uuid>"
+     registered: 1796670000000  # exact milliseconds from /helper identity
+   ```
+
+   A new registration of a released name requires fresh enrollment. Use root ownership, group
+   `mcserver`, and mode `0640` for the binding file.
+
+2. Provision the workspace owner's expiring Softmax user credential through the service manager. Use a root-only credential source and a
+   `minecraft-api.service` drop-in with
+   `LoadCredential=<workspace-uuid>.token:/path/to/root-only-source` under
+   `[Service]`. The service manager supplies the read-only file in `CREDENTIALS_DIRECTORY`.
+   For local Docker, mount a test binding directory read-only at
+   `/etc/minecraft-api/craftmax` with the matching `<workspace-uuid>.token`. The hosted relay authenticates the credential and checks
+   workspace ownership. Protect the credential as account access.
+   Never enter it in Minecraft chat, command arguments, or source control.
+3. Deploy and restart during the agreed server window. Check the startup
+   log for `[CraftMax] Loaded N workspace bindings` and confirm N is the
+   number enrolled. A server with zero bindings serves ordinary players.
+4. Follow the [in-game walkthrough](../docs/cogent-connection.md). Confirm a
+   reply in the owner's game chat, a state subscription read, `queried`
+   and `arrived` receipts, and visible movement of the same Allay. Inspect
+   the service journal for subscription reads and receipts by body ID.
+5. Rotate the source credential and restart the unit to refresh its systemd
+   credential directory. The SDK reads the supplied file on each connection.
+   To remove access, revoke the credential at its issuer, remove the mapping
+   and file, and restart the service to end existing sessions.
+
+For a packaged test, run `npm ci --prefix evals`, then
+`evals/test/system/run-craftmax.sh` from the repository root. It starts two
+real Minecraft clients and two helpers on a disposable Paper server. A local
+AIDE peer exercises all four verbs and checks workspace isolation. A hosted
+acceptance test requires a real workspace and the operator binding above.
 
 ## AgentBlocks plugin
 
