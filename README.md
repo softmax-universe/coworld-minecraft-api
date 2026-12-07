@@ -143,6 +143,35 @@ knows which player is its user.
 [`examples/cogent/README.md`](examples/cogent/README.md) says how a cogent's
 builder runs it.
 
+## Bring an existing Minecraft skill to this server
+
+Start with the [cogent daemon policy](examples/cogent/README.md). It handles
+player login, sends `/agent on`, and passes nearby players and chat to the
+speaker. Keep the skill in the cogent's workspace alongside that policy.
+
+For example, to port a “follow my user” skill:
+
+1. Use the configured `USER_PLAYER_NAME` to find the user's visible player
+   entity. The example's [`describe` function](examples/cogent/policy.js)
+   shows how to read nearby entities from Mineflayer.
+2. Replace the example's periodic square walk with movement toward that
+   entity. Recheck the distance as the user moves, and release the movement
+   controls when the user leaves view or asks the player to stop.
+3. Try it with two players on the [local copy](#run-a-local-copy). Have the
+   user walk away, stop, and disconnect. Check where the cogent's player
+   actually stops. A chat reply alone does not confirm movement.
+
+If a skill expects a CraftMax helper, port its decision logic and implement
+its observations and actions through the Minecraft client. For example,
+`mc.follow` is a CraftMax operation. This server accepts player movement
+over the Minecraft protocol and exposes no CraftMax endpoint.
+
+To try server-side helpers themselves, use the separate
+[CraftMax getting-started guide](https://github.com/softmax-universe/craftmax/blob/main/docs/getting-started.md).
+Its Paper 1.21.8 adapter demonstrates claims, helper spawning, and action
+receipts in a disposable world. This repository's
+[server build](server/versions.env) uses Paper 26.1.2.
+
 ## Repository map
 
 | Path | What it is |
