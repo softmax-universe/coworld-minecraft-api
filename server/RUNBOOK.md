@@ -105,8 +105,8 @@ will need a free license key.
 
 The reference adapter that [softmax-universe/craftmax](https://github.com/softmax-universe/craftmax)
 releases, unchanged. A player claims a plot with `/helper claim` and summons an
-Allay with `/helper spawn [name]`. Whoever holds the adapter's token connects
-to its WebSocket and drives the helpers with the
+Allay with `/helper spawn [name]`. Whoever holds the adapter's token (here,
+the CraftMax gateway) connects to its WebSocket and drives the helpers with the
 [CraftMax wire contract](https://github.com/softmax-universe/craftmax/blob/main/docs/interface.md):
 that side speaks no Minecraft protocol and needs no game client.
 
@@ -114,20 +114,21 @@ that side speaks no Minecraft protocol and needs no game client.
   `endpoint listening on 127.0.0.1:25680`. If it shows `cannot read the endpoint
   token`, the token file is missing or readable by others: it must be mode 600
   and owned by `mcserver`.
-- **The endpoint is closed to the network.** It listens on loopback, and no
-  firewall rule lets anything in. A cogent's workspace cannot reach it yet.
-  Opening it means changing `bind` in `server/config/plugins/CraftmaxAdapter/config.yml`,
-  adding a firewall rule, and choosing an address a workspace can dial:
-  workspaces reach only port 443, which goes to Minecraft.
+- **The endpoint is closed to the network.** It listens on loopback. The one
+  program that connects to it is the CraftMax gateway on this host (next
+  section), which is how a cogent reaches its player's helper.
 - **Token:** `plugins/CraftmaxAdapter/adapter.token`, made by `start.sh` on first
   start and kept across deploys. One token drives every helper on the server,
-  so it is not something to hand to each cogent. To rotate it, write a new one
-  on a second line, move clients over, then delete the first line; the adapter
-  reads the file again at each connection.
+  so it is not something to hand to each cogent: the gateway holds it. To rotate
+  it, write a new one on a second line, restart the gateway, then delete the
+  first line; the adapter reads the file again at each connection, and the
+  gateway reads the first line when it starts.
 - **When the owner logs off**, the adapter refuses work for their helper
-  (`owner_away`) unless they ran `/helper away on`, and then allows 15 minutes
-  and 100 actions (`away-work` in the adapter's config; this repo leaves the
-  defaults).
+  (`owner_away`) unless they ran `/helper away on`, which it remembers. Then
+  the helper may work for a week and a million actions per absence
+  (`away-work` in `server/config/plugins/CraftmaxAdapter/config.yml`; the
+  adapter's own defaults are 15 minutes and 100 actions). The helper only
+  changes blocks inside its owner's claim, away or not.
 - **Stop every helper at once:** `sudo mc-rcon "helper kill all"`, and
   `sudo mc-rcon "helper release all"` to allow them again.
 - **Version:** the jar is built for Paper 1.21.8. v0.1.0 was run on a local
@@ -135,6 +136,54 @@ that side speaks no Minecraft protocol and needs no game client.
   and moved over the WebSocket, and `owner_away` was returned after its owner
   left. Its other operations were not tried here.
 - **Backup:** `backup.sh` saves the `plugins/CraftmaxAdapter` folder with the world.
+
+## CraftMax gateway
+
+`server/craftmax-gateway/gateway.mjs`, run by `minecraft-api-craftmax.service`
+as `mcserver`. The adapter takes one connection that drives every helper; the
+gateway holds it. For each player who has linked a Softmax account and has a
+helper, it also connects to that player's cogent workspace over the Softmax
+relay, as an AIDE 2 app, and offers the cogent that player's helper and no
+other. The cogent then moves the helper with the tools it is offered
+(`mc_goto`, `mc_dig`, `mc_place` and the rest), whether or not the player is
+in the game. Both connections are craftmax's own code (its `Connector` and
+`Aide2Bridge`), fetched at the commit in `versions.env`.
+
+- **Linking.** A player's Pomme client sends `PUT /v1/link` to port 25681 with
+  the player's Softmax credential as an OAuth bearer token
+  (`Authorization: Bearer ...`) and `{"player": "<their player name>"}`. The
+  gateway asks Softmax whose credential it is and which workspace is theirs
+  (`/whoami`, `/v2/hermes`) before it keeps anything. `DELETE /v1/link` with
+  the same header removes that account's link.
+- **Who may link a name.** The first Softmax account to link a player name
+  keeps it; another account is refused (`player_linked`). The gateway does not
+  check that the account's owner is the person playing under that name, so
+  this is the same first-come rule as the names themselves. To free a name,
+  stop the service, delete its entry from `links.json`, and start it.
+- **What it stores.** `/opt/minecraft-api/craftmax-gateway/links.json`, mode
+  600: each linked player's name, Softmax account, workspace and credential.
+  These are players' Softmax sign-ins, so treat the file like a password
+  file. It is not in the backup: a player's client links again each time they
+  join. A credential that Softmax refuses is dropped, and the helper is
+  disconnected from the workspace until the player next joins.
+- **The linking port** (25681) is plain HTTP and the firewall keeps it to the
+  tailnet, which encrypts it. Do not open it in the EC2 security group.
+- **Check:** `curl -s localhost:25681/healthz` shows `adapter_connected`, the
+  number of helpers, links, and workspaces connected.
+  `journalctl -u minecraft-api-craftmax` has a line each time a player's helper
+  is connected to or disconnected from their workspace.
+- **Restarts.** The service restarts with Paper. It exits and retries every 10
+  seconds while the adapter's `adapter.token` or `player-key` is not there
+  yet, which is normal for the first minute after a first install.
+- **How it knows whose helper is whose.** The adapter never sends a player's
+  name: it sends an ID made from the player's UUID and the key in
+  `plugins/CraftmaxAdapter/player-key`. The gateway reads that key and makes
+  the same ID from a linked player's name. This relies on the server being in
+  offline mode, where a name fixes the UUID.
+- **Tried on 2026-12-08** on a local copy with a stand-in for Softmax: two
+  players each linked and spawned a helper; each cogent saw and moved only its
+  own, and one kept moving its helper after its player left. Not yet tried
+  against the real relay and a real workspace.
 
 ## AgentBlocks plugin
 

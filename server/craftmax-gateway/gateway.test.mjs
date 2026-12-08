@@ -1,0 +1,123 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { mkdtempSync, readFileSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { Gateway, Links, httpServer, offlineUuid, ownerId, relayUrl } from './gateway.mjs'
+
+const KEY = Buffer.alloc(32, 7)
+
+test('offline UUIDs are the ones a server in offline mode gives', () => {
+  assert.equal(offlineUuid('Notch'), 'b50ad385-829d-3141-a216-7e7d7539ba7f')
+  assert.match(ownerId(KEY, 'Notch'), /^p_[0-9a-f]{64}$/)
+  assert.notEqual(ownerId(KEY, 'Notch'), ownerId(KEY, 'notch'))
+})
+
+test('the relay address keeps the path the Softmax API is under', () => {
+  assert.equal(relayUrl('https://softmax.com/api/observatory', 'ws_1'), 'wss://softmax.com/api/observatory/v2/workspaces/ws_1/aide/2/frontend')
+  assert.equal(relayUrl('http://127.0.0.1:8787', 'ws_1'), 'ws://127.0.0.1:8787/v2/workspaces/ws_1/aide/2/frontend')
+  assert.throws(() => relayUrl('http://softmax.example', 'ws_1'))
+  assert.throws(() => relayUrl('https://softmax.com', '../x'))
+})
+
+test('a player name stays with the first account, and an account has one player', () => {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), 'links-')), 'links.json')
+  const links = new Links(file)
+  links.put({ player: 'Ada', account: 'ada@x', workspace: 'ws_a', token: 't1' })
+  assert.throws(() => links.put({ player: 'ada', account: 'eve@x', workspace: 'ws_e', token: 't2' }), { code: 'player_linked' })
+  links.put({ player: 'Ada', account: 'ada@x', workspace: 'ws_a', token: 't3' })
+  assert.equal(links.get('ADA').token, 't3')
+  links.put({ player: 'Ada2', account: 'ada@x', workspace: 'ws_a', token: 't4' })
+  assert.deepEqual(links.all().map((link) => link.player), ['Ada2'])
+  assert.equal(statSync(file).mode & 0o777, 0o600)
+  assert.equal(new Links(file).get('Ada2').token, 't4')
+  links.forgetToken('Ada2')
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).links[0].token, null)
+  assert.throws(() => links.put({ player: 'Ada2', account: 'eve@x', workspace: 'ws_e', token: 't5' }), { code: 'player_linked' })
+})
+
+/** Stands in for upstream's Connector: helpers appear and go as the test says. */
+class FakeConnector extends EventEmitter {
+  routes = new Map()
+  acts = []
+  start() {}
+  stop() {}
+  health() { return [{ ready: true }] }
+  act(op, body) { this.acts.push([op, body]); return Promise.resolve('done') }
+  appear(body, player) {
+    this.routes.set(body, { capabilities: { ops: ['mc.goto'] } })
+    this.emit('notification', { server: 's', message: { method: 'body.appeared', params: { body, data: { owner: { player: ownerId(KEY, player) } } } } })
+  }
+  gone(body) {
+    this.routes.delete(body)
+    this.emit('notification', { server: 's', message: { method: 'body.gone', params: { body } } })
+  }
+}
+
+function fixture() {
+  const connector = new FakeConnector(), links = new Links(null), bridges = []
+  const gateway = new Gateway({
+    connector, links, playerKey: KEY, log: () => {},
+    bridge: (options) => {
+      const bridge = Object.assign(new EventEmitter(), { ...options, started: false, heard: [], start() { this.started = true; options.connector.on('notification', (e) => this.heard.push(e.message.params.body)); options.connector.start() }, stop() { this.started = false; options.connector.stop() } })
+      bridges.push(bridge)
+      return bridge
+    },
+  })
+  gateway.start()
+  return { connector, links, bridges, gateway }
+}
+
+test('a bridge runs for a linked player with a helper, and sees only that helper', async () => {
+  const { connector, links, bridges, gateway } = fixture()
+  connector.appear('h_ada', 'Ada')
+  connector.appear('h_bob', 'Bob')
+  assert.equal(bridges.length, 0)
+  links.put({ player: 'Ada', account: 'ada@x', workspace: 'ws_a', token: 't1' })
+  gateway.reconcile()
+  assert.equal(bridges.length, 1)
+  const [ada] = bridges
+  assert.deepEqual([ada.workspace, ada.token, ada.started], ['ws_a', 't1', true])
+  await new Promise(setImmediate)
+  assert.deepEqual(ada.heard, ['h_ada'])
+  assert.deepEqual([...ada.connector.routes.keys()], ['h_ada'])
+  await assert.rejects(ada.connector.act('mc.goto', 'h_bob', {}), { code: 'not_found' })
+  assert.equal(await ada.connector.act('mc.goto', 'h_ada', {}), 'done')
+  assert.deepEqual(connector.acts, [['mc.goto', 'h_ada']])
+  connector.gone('h_ada')
+  assert.equal(ada.started, false)
+})
+
+test('a credential Softmax refuses is forgotten, and the name stays taken', () => {
+  const { connector, links, bridges, gateway } = fixture()
+  links.put({ player: 'Ada', account: 'ada@x', workspace: 'ws_a', token: 't1' })
+  connector.appear('h_ada', 'Ada')
+  bridges[0].emit('status', { state: 'refused' })
+  assert.equal(bridges[0].started, false)
+  assert.equal(links.get('Ada').token, null)
+  gateway.reconcile()
+  assert.equal(bridges.length, 1)
+})
+
+test('linking takes a bearer token that Softmax vouches for', async (t) => {
+  const { links, gateway } = fixture()
+  const account = async (token) => {
+    if (token !== 'good' && token !== 'other') throw Object.assign(new Error('invalid_token'), { code: 'invalid_token' })
+    return token === 'good' ? { account: 'ada@x', workspace: 'ws_a' } : { account: 'eve@x', workspace: 'ws_e' }
+  }
+  const server = httpServer({ gateway, links, account }).listen(0, '127.0.0.1')
+  t.after(() => server.close())
+  await new Promise((resolve) => server.once('listening', resolve))
+  const call = async (method, token, body) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/v1/link`, { method, headers: token ? { authorization: `Bearer ${token}` } : {}, body: body && JSON.stringify(body) })
+    return [response.status, await response.json()]
+  }
+  assert.deepEqual(await call('PUT', null, { player: 'Ada' }), [401, { error: 'invalid_token' }])
+  assert.deepEqual(await call('PUT', 'bad', { player: 'Ada' }), [401, { error: 'invalid_token' }])
+  assert.deepEqual(await call('PUT', 'good', { player: 'no spaces' }), [400, { error: 'invalid_request' }])
+  assert.deepEqual(await call('PUT', 'good', { player: 'Ada' }), [200, { linked: true, player: 'Ada', workspace: 'ws_a', helper: false }])
+  assert.deepEqual(await call('PUT', 'other', { player: 'Ada' }), [409, { error: 'player_linked' }])
+  assert.deepEqual(await call('DELETE', 'good'), [200, { linked: false }])
+  assert.equal(links.all().length, 0)
+})

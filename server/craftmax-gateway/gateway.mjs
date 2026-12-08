@@ -1,0 +1,337 @@
+#!/usr/bin/env node
+// The CraftMax gateway: lets each player's cogent drive that player's helper.
+//
+// The CraftMax adapter (the Paper plugin) takes one connection, which drives
+// every helper on the server. This program holds that connection. For each
+// player who has linked their Softmax account, it also connects to that
+// player's cogent workspace over the Softmax relay, as an AIDE 2 app, and
+// offers the cogent the player's own helper and no other.
+//
+// Both connections are softmax-universe/craftmax's own code: its Connector
+// for the adapter and its Aide2Bridge for the relay. What this file adds is
+// one bridge per player, each seeing only that player's helpers, and the
+// HTTP endpoint a player's game client links through.
+//
+// Linking: the client sends `PUT /v1/link` with the player's Softmax
+// credential as an OAuth bearer token (RFC 6750) and the player's name. The
+// credential is checked with Softmax before anything is kept. See RUNBOOK.md.
+
+import { EventEmitter } from 'node:events'
+import { createHash, createHmac } from 'node:crypto'
+import { createServer } from 'node:http'
+import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import path from 'node:path'
+
+const PLAYER_NAME = /^[A-Za-z0-9_]{3,16}$/
+const WORKSPACE_ID = /^[A-Za-z0-9_-]{1,128}$/
+const refusal = (code) => Object.assign(new Error(code), { code })
+
+/** The UUID a server in offline mode gives a player of this name. */
+export function offlineUuid(name) {
+  const hash = createHash('md5').update(`OfflinePlayer:${name}`).digest()
+  hash[6] = (hash[6] & 0x0f) | 0x30
+  hash[8] = (hash[8] & 0x3f) | 0x80
+  const hex = hash.toString('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+/**
+ * The name the adapter gives a helper's owner on its connection. It never
+ * sends a player's name or UUID: it sends this, made with the key in its
+ * `player-key` file.
+ */
+export function ownerId(playerKey, name) {
+  return 'p_' + createHmac('sha256', playerKey).update(offlineUuid(name)).digest('hex')
+}
+
+/** `wss://<api>/v2/workspaces/<id>/aide/2/frontend`, as aide-sdk builds it. */
+export function relayUrl(api, workspaceId) {
+  if (!WORKSPACE_ID.test(workspaceId)) throw new Error('invalid workspace id')
+  const url = new URL(api)
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('the Softmax API must be https')
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  url.pathname = `${url.pathname.replace(/\/$/, '')}/v2/workspaces/${workspaceId}/aide/2/frontend`
+  return url.href
+}
+
+/**
+ * Who has linked which player. One link per player and one per account. A
+ * player's name stays with the first account that linked it.
+ */
+export class Links {
+  constructor(file) {
+    this.file = file
+    this.byPlayer = new Map()
+    if (!file) return
+    try {
+      for (const link of JSON.parse(readFileSync(file, 'utf8')).links) this.byPlayer.set(link.player.toLowerCase(), link)
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+    }
+  }
+  all() { return [...this.byPlayer.values()] }
+  get(player) { return this.byPlayer.get(player.toLowerCase()) }
+  /** Adds or renews a link. Throws `player_linked` when another account holds the name. */
+  put({ player, account, workspace, token }) {
+    const held = this.get(player)
+    if (held && held.account !== account) throw refusal('player_linked')
+    for (const [key, link] of this.byPlayer) if (link.account === account) this.byPlayer.delete(key)
+    const link = { player, account, workspace, token, linked_at: new Date().toISOString() }
+    this.byPlayer.set(player.toLowerCase(), link)
+    this.save()
+    return link
+  }
+  /** Keeps the name with its account but forgets a credential Softmax refused. */
+  forgetToken(player) {
+    const link = this.get(player)
+    if (!link?.token) return
+    link.token = null
+    this.save()
+  }
+  removeAccount(account) {
+    let removed = 0
+    for (const [key, link] of this.byPlayer) if (link.account === account) { this.byPlayer.delete(key); removed++ }
+    if (removed) this.save()
+    return removed
+  }
+  save() {
+    if (!this.file) return
+    // The file holds credentials: only this user may read it, and a crash
+    // part way through a write leaves the old file whole.
+    const next = `${this.file}.new`
+    writeFileSync(next, JSON.stringify({ links: this.all() }, null, 2), { mode: 0o600 })
+    chmodSync(next, 0o600)
+    renameSync(next, this.file)
+  }
+}
+
+/**
+ * What one player's bridge sees in place of the Connector: that player's
+ * helpers and nothing else. The bridge believes it owns the connection, so
+ * its `start` and `stop` here only say whether it is listening; `start`
+ * tells it again about each helper, as a fresh connection would.
+ */
+class OwnerView extends EventEmitter {
+  constructor(hub, owner) {
+    super()
+    Object.assign(this, { hub, owner, listening: false })
+  }
+  get routes() {
+    return new Map([...this.hub.connector.routes].filter(([body]) => this.hub.owners.get(body) === this.owner))
+  }
+  act(op, body, args, options) {
+    if (this.hub.owners.get(body) !== this.owner) return Promise.reject(refusal('not_found'))
+    return this.hub.connector.act(op, body, args, options)
+  }
+  start() {
+    if (this.listening) return
+    this.listening = true
+    queueMicrotask(() => {
+      for (const [body, seen] of this.hub.seen) {
+        if (!this.listening || this.hub.owners.get(body) !== this.owner) continue
+        this.emit('notification', seen.appeared)
+        if (seen.state) this.emit('notification', seen.state)
+      }
+    })
+  }
+  stop() { this.listening = false }
+}
+
+/** The adapter connection, and a bridge for each linked player with a helper. */
+export class Gateway {
+  /**
+   * `connector` is upstream's Connector on the adapter; `bridge` makes an
+   * upstream Aide2Bridge from `{ connector, url, token }`.
+   */
+  constructor({ connector, bridge, links, playerKey, log = console.log }) {
+    Object.assign(this, { connector, makeBridge: bridge, links, playerKey, log })
+    this.owners = new Map() // body -> owner id
+    this.seen = new Map() // body -> { appeared, state }: the latest of each
+    this.views = new Map() // owner id -> OwnerView
+    this.bridges = new Map() // player (lower case) -> { bridge, view, token, workspace }
+    connector.on('notification', (event) => this.#notification(event))
+    connector.on('status', (status) => {
+      this.#prune()
+      for (const view of this.views.values()) if (view.listening) view.emit('status', status)
+      this.reconcile()
+    })
+  }
+  start() {
+    this.connector.start()
+    this.reconcile()
+  }
+  stop() {
+    for (const player of [...this.bridges.keys()]) this.#stopBridge(player)
+    this.connector.stop()
+  }
+  #prune() {
+    for (const body of [...this.owners.keys()]) {
+      if (!this.connector.routes.has(body)) { this.owners.delete(body); this.seen.delete(body) }
+    }
+  }
+  #notification(event) {
+    const { method, params } = event.message
+    const body = params?.body
+    if (method === 'body.appeared') {
+      this.owners.set(body, params.data.owner.player)
+      this.seen.set(body, { appeared: event, state: null })
+    }
+    const owner = this.owners.get(body)
+    if (method === 'mc.state' && this.seen.has(body)) this.seen.get(body).state = event
+    if (method === 'body.gone') { this.owners.delete(body); this.seen.delete(body) }
+    if (method === 'body.appeared' || method === 'body.gone') this.reconcile()
+    const view = this.views.get(owner)
+    if (view?.listening) view.emit('notification', event)
+  }
+  #hasHelper(owner) {
+    for (const [body, held] of this.owners) if (held === owner && this.connector.routes.has(body)) return true
+    return false
+  }
+  /** Runs a bridge for each linked player who has a helper, and no other. */
+  reconcile() {
+    const wanted = new Map()
+    for (const link of this.links.all()) {
+      const owner = ownerId(this.playerKey, link.player)
+      if (link.token && this.#hasHelper(owner)) wanted.set(link.player.toLowerCase(), { link, owner })
+    }
+    for (const [player, running] of this.bridges) {
+      const want = wanted.get(player)
+      if (!want || want.link.token !== running.token || want.link.workspace !== running.workspace) this.#stopBridge(player)
+    }
+    for (const [player, { link, owner }] of wanted) if (!this.bridges.has(player)) this.#startBridge(player, link, owner)
+  }
+  #startBridge(player, link, owner) {
+    const view = new OwnerView(this, owner)
+    const bridge = this.makeBridge({ connector: view, workspace: link.workspace, token: link.token })
+    bridge.on('status', (status) => {
+      this.log(`${link.player}: ${status.state}`)
+      // Softmax refused the credential. Trying again cannot help; the player's
+      // client sends a fresh one the next time they join.
+      if (status.state === 'refused' && this.bridges.get(player)?.bridge === bridge) {
+        this.#stopBridge(player)
+        this.links.forgetToken(link.player)
+      }
+    })
+    this.views.set(owner, view)
+    this.bridges.set(player, { bridge, view, owner, token: link.token, workspace: link.workspace })
+    this.log(`${link.player}: connecting their helper to workspace ${link.workspace}`)
+    bridge.start()
+  }
+  #stopBridge(player) {
+    const running = this.bridges.get(player)
+    if (!running) return
+    this.bridges.delete(player)
+    if (this.views.get(running.owner) === running.view) this.views.delete(running.owner)
+    running.bridge.stop()
+    this.log(`${player}: disconnected from their workspace`)
+  }
+  status() {
+    return { adapter_connected: this.connector.health().some((server) => server.ready), helpers: this.owners.size, links: this.links.all().length, connected: this.bridges.size }
+  }
+}
+
+/** Asks Softmax whose credential this is and which workspace is theirs. */
+export async function softmaxAccount(api, token, fetcher = fetch) {
+  const get = async (route) => {
+    const response = await fetcher(`${api.replace(/\/$/, '')}${route}`, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (response.status === 401 || response.status === 403) throw refusal('invalid_token')
+    if (!response.ok) throw refusal('softmax_unavailable')
+    return response.json()
+  }
+  const account = await get('/whoami')
+  if (account?.subject_type === 'anonymous' || typeof account?.user_email !== 'string' || !account.user_email) throw refusal('invalid_token')
+  const workspace = await get('/v2/hermes')
+  if (typeof workspace?.provisioning_id !== 'string' || !WORKSPACE_ID.test(workspace.provisioning_id)) throw refusal('no_workspace')
+  return { account: account.user_email, workspace: workspace.provisioning_id }
+}
+
+const STATUS = { invalid_request: 400, invalid_token: 401, no_workspace: 409, player_linked: 409, softmax_unavailable: 502 }
+
+/** The HTTP endpoint a player's game client links through. */
+export function httpServer({ gateway, links, account }) {
+  const send = (response, status, body, headers = {}) => {
+    response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers })
+    response.end(JSON.stringify(body))
+  }
+  const read = (request) => new Promise((resolve, reject) => {
+    let text = ''
+    request.on('data', (chunk) => {
+      text += chunk
+      if (text.length > 4096) { reject(refusal('invalid_request')); request.destroy() }
+    })
+    request.on('end', () => { try { resolve(text ? JSON.parse(text) : {}) } catch { reject(refusal('invalid_request')) } })
+    request.on('error', reject)
+  })
+  return createServer(async (request, response) => {
+    try {
+      const route = new URL(request.url, 'http://gateway').pathname
+      if (request.method === 'GET' && route === '/healthz') return send(response, 200, gateway.status())
+      if (route !== '/v1/link' || !['PUT', 'DELETE'].includes(request.method)) return send(response, 404, { error: 'not_found' })
+      const bearer = /^Bearer ([^\s]+)$/.exec(request.headers.authorization ?? '')
+      if (!bearer) return send(response, 401, { error: 'invalid_token' }, { 'www-authenticate': 'Bearer' })
+      const token = bearer[1]
+      if (request.method === 'DELETE') {
+        const who = await account(token)
+        links.removeAccount(who.account)
+        gateway.reconcile()
+        return send(response, 200, { linked: false })
+      }
+      const { player } = await read(request)
+      if (typeof player !== 'string' || !PLAYER_NAME.test(player)) throw refusal('invalid_request')
+      const who = await account(token)
+      const link = links.put({ player, account: who.account, workspace: who.workspace, token })
+      gateway.reconcile()
+      return send(response, 200, { linked: true, player: link.player, workspace: link.workspace, helper: gateway.bridges.has(player.toLowerCase()) })
+    } catch (error) {
+      const status = STATUS[error.code]
+      if (!status) console.error(error)
+      const headers = error.code === 'invalid_token' ? { 'www-authenticate': 'Bearer error="invalid_token"' } : {}
+      send(response, status ?? 500, { error: status ? error.code : 'failed' }, headers)
+    }
+  })
+}
+
+async function main() {
+  const here = path.dirname(fileURLToPath(import.meta.url))
+  const env = (name, fallback) => process.env[name] || fallback
+  const upstream = env('CRAFTMAX_UPSTREAM', path.join(here, 'upstream'))
+  const adapterDir = env('CRAFTMAX_ADAPTER_DIR', path.join(here, '..', 'plugins', 'CraftmaxAdapter'))
+  const api = env('SOFTMAX_API', 'https://softmax.com/api/observatory')
+  const { Connector } = await import(pathToFileURL(path.join(upstream, 'connector', 'index.mjs')))
+  const { Aide2Bridge } = await import(pathToFileURL(path.join(upstream, 'connector', 'aide2.mjs')))
+
+  const connector = new Connector({
+    servers: [{
+      id: env('CRAFTMAX_SERVER_NAME', 'minecraft-api'),
+      url: env('CRAFTMAX_ADAPTER_URL', 'ws://127.0.0.1:25680'),
+      token: readFileSync(path.join(adapterDir, 'adapter.token'), 'utf8').split('\n')[0].trim(),
+    }],
+  })
+  const links = new Links(env('CRAFTMAX_LINKS', path.join(here, 'links.json')))
+  const gateway = new Gateway({
+    connector,
+    links,
+    playerKey: readFileSync(path.join(adapterDir, 'player-key')),
+    bridge: ({ connector, workspace, token }) => {
+      // Aide2Bridge only builds addresses for an API at the root of its host,
+      // and Softmax's is under a path. It is given a placeholder and then the
+      // real address, built the way aide-sdk builds it.
+      const bridge = new Aide2Bridge({ connector, platformURL: 'https://softmax.com', workspaceId: workspace, token })
+      bridge.url = relayUrl(api, workspace)
+      return bridge
+    },
+  })
+  gateway.start()
+
+  const [host, port] = env('CRAFTMAX_LISTEN', '0.0.0.0:25681').split(':')
+  const server = httpServer({ gateway, links, account: (token) => softmaxAccount(api, token) })
+  server.listen(Number(port), host, () => console.log(`Linking on http://${host}:${port}; Softmax API ${api}`))
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { server.close(); gateway.stop(); process.exit(0) })
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main()

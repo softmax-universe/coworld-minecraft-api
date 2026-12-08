@@ -1,0 +1,22 @@
+[Unit]
+Description=minecraft-api CraftMax gateway: each player's cogent drives that player's helper
+After=network-online.target minecraft-api.service
+Wants=network-online.target
+PartOf=minecraft-api.service
+
+[Service]
+User=mcserver
+Group=mcserver
+WorkingDirectory=/opt/minecraft-api/craftmax-gateway
+ExecStart=/usr/bin/node /opt/minecraft-api/craftmax-gateway/gateway.mjs
+# It exits when the adapter's token or key is not there yet, and when Paper
+# is restarting: it starts again and finds them.
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+{
+  "name": "craftmax-gateway",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Lets each player's cogent drive that player's CraftMax helper. The versions here are what softmax-universe/craftmax's connector needs.",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" },
+  "dependencies": { "ajv": "8.20.0", "ws": "8.23.1" }
+}
