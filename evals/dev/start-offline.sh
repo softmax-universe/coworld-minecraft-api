@@ -38,7 +38,7 @@ grep -q 'Done (' server.log || fail "the server was not up after ${waited} secon
 if grep -E 'Could not load|Error resolving libraries|Error occurred while enabling' server.log; then
   fail 'a plugin did not load'
 fi
-for plugin in AuthMe AgentBlocks SimpleSpectate CraftMax; do
+for plugin in AuthMe AgentBlocks SimpleSpectate; do
   grep -q "Enabling ${plugin} " server.log || fail "${plugin} was not enabled"
 done
 echo "the server started with no network in about ${waited} seconds: $(grep 'Done (' server.log)"

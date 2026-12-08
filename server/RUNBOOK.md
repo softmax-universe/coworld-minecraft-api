@@ -10,7 +10,7 @@ Operator tasks for the live server. Bot authors do not need this file.
 | Tailnet name | `minecraft-api` |
 | Server files | `/opt/minecraft-api` (world in `world/`, login database in `plugins/AuthMe/`) |
 | Service | `minecraft-api.service`, runs as user `mcserver` |
-| Plugins | `/opt/minecraft-api/plugins/`: `AuthMe.jar`, `AgentBlocks.jar`, `CraftMax.jar` and `SimpleSpectate.jar` (all fetched and checksum-checked by `fetch.sh`; versions in `versions.env`). AgentBlocks data: `plugins/AgentBlocks/` |
+| Plugins | `/opt/minecraft-api/plugins/`: `AuthMe.jar`, `AgentBlocks.jar` and `SimpleSpectate.jar` (all fetched and checksum-checked by `fetch.sh`; versions in `versions.env`). AgentBlocks data: `plugins/AgentBlocks/` |
 | Backups | `/var/backups/minecraft-api`, daily at 10:00 UTC, kept 7 days |
 | Admin console | `mc-rcon "<command>"` on the host, as root |
 | Repo checkout on the host | `~ec2-user/coworld-minecraft-api` |
@@ -79,7 +79,6 @@ there too.
 
 | Plugin | What it is for |
 | --- | --- |
-| CraftMax | Owner-bound Allay helpers and the AIDE workspace bridge |
 | AuthMe | Password login for player names (see `docs/login.md`) |
 | SimpleSpectate | `/spectate <player>` for operators |
 | AgentBlocks | Records who placed each block (see "AgentBlocks plugin" below) |
@@ -95,25 +94,6 @@ before pinning it. The 2.1 jar was checked on 2026-11-20: it reads and writes
 only its own folder, runs no other programs, and its one network call asks
 Modrinth for the newest version number. Its Modrinth page says a later version
 will need a free license key.
-
-## CraftMax helpers
-
-Deploy the merged server files and restart Paper using the procedure above.
-The installer builds `CraftMax.jar` against the pinned Paper and AuthMe
-jars. Check the journal for `Enabling CraftMax`. Players need the compatible
-Pomme build pinned in `client/`. There are no per-player deployment steps.
-
-Pomme registers `softmax:craftmax` on its existing game connection once
-its workspace is ready. After AuthMe login, Paper spawns an Allay and sends
-the helper state back on that channel. Pomme registers the helper operations
-on its existing AIDE connection. Paper checks the sending player and current
-body on every request. The host needs no Softmax credentials or extra port.
-
-Run `npm ci --prefix evals` and `evals/test/system/run-craftmax.sh` to check
-automatic attachment, movement and isolation with two players on a disposable
-Paper server. For a hosted workspace check, follow the
-[connection guide](../docs/cogent-connection.md) and confirm a chat reply,
-a state subscription, an inventory receipt and visible movement.
 
 ## AgentBlocks plugin
 
