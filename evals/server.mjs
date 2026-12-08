@@ -80,8 +80,7 @@ async function prepareTemplate (config, log) {
     return config.template
   }
   let pinned = ''
-  for (const name of ['versions.env', 'fetch.sh', 'fetch-libraries.sh', 'authme-libraries.lock',
-    ...['install.sh', 'build.sh', 'plugin.yml', 'src/softmax/craftmax/Helpers.java'].map(name => 'plugins/craftmax/' + name)]) {
+  for (const name of ['versions.env', 'fetch.sh', 'fetch-libraries.sh', 'authme-libraries.lock']) {
     pinned += await readFile(path.join(REPO_SERVER_DIR, name), 'utf8')
   }
   const key = createHash('sha256').update(pinned).update(config.runner).digest('hex').slice(0, 12)
@@ -99,8 +98,7 @@ async function prepareTemplate (config, log) {
   const patchOnly = ['java', '-Dpaperclip.patchonly=true', '-jar', 'paper.jar']
   if (config.runner === 'docker') {
     const mounts = [[REPO_SERVER_DIR, '/src/server:ro'], [template, CONTAINER_DIR]]
-    await runInDocker(config, mounts, CONTAINER_DIR, ['sh', '-ec',
-      'if ! command -v tar >/dev/null || ! command -v gzip >/dev/null; then dnf install -y tar gzip; fi; exec /src/server/fetch.sh "$1"', 'fetch', CONTAINER_DIR])
+    await runInDocker(config, mounts, CONTAINER_DIR, ['/src/server/fetch.sh', CONTAINER_DIR])
     await runInDocker(config, mounts, CONTAINER_DIR, ['/src/server/fetch-libraries.sh', CONTAINER_DIR])
     await runInDocker(config, mounts, CONTAINER_DIR, patchOnly)
   } else {
