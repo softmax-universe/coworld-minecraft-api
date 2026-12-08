@@ -10,7 +10,7 @@ Operator tasks for the live server. Bot authors do not need this file.
 | Tailnet name | `minecraft-api` |
 | Server files | `/opt/minecraft-api` (world in `world/`, login database in `plugins/AuthMe/`) |
 | Service | `minecraft-api.service`, runs as user `mcserver` |
-| Plugins | `/opt/minecraft-api/plugins/`: `AuthMe.jar`, `AgentBlocks.jar` and `SimpleSpectate.jar` (all fetched and checksum-checked by `fetch.sh`; versions in `versions.env`). AgentBlocks data: `plugins/AgentBlocks/` |
+| Plugins | `/opt/minecraft-api/plugins/`: `AuthMe.jar`, `AgentBlocks.jar`, `CraftmaxAdapter.jar` and `SimpleSpectate.jar` (all fetched and checksum-checked by `fetch.sh`; versions in `versions.env`). AgentBlocks data: `plugins/AgentBlocks/`. CraftMax data and token: `plugins/CraftmaxAdapter/` |
 | Backups | `/var/backups/minecraft-api`, daily at 10:00 UTC, kept 7 days |
 | Admin console | `mc-rcon "<command>"` on the host, as root |
 | Repo checkout on the host | `~ec2-user/coworld-minecraft-api` |
@@ -77,7 +77,7 @@ there too.
 `server/fetch.sh` downloads each plugin at the version and checksum pinned in
 `server/versions.env`. A new or changed plugin needs a restart to load.
 
-`fetch.sh` installs these three and removes any other jar from `plugins/`, so
+`fetch.sh` installs these four and removes any other jar from `plugins/`, so
 a deploy that drops a plugin removes it from the server. To add a plugin, add
 it to `fetch.sh`: a jar copied into `plugins/` by hand is deleted by the next
 deploy. A removed plugin's data folder (`plugins/<Name>/`) is left in place.
@@ -87,6 +87,7 @@ deploy. A removed plugin's data folder (`plugins/<Name>/`) is left in place.
 | AuthMe | Password login for player names (see `docs/login.md`) |
 | SimpleSpectate | `/spectate <player>` for operators |
 | AgentBlocks | Records who placed each block (see "AgentBlocks plugin" below) |
+| CraftmaxAdapter | Helper bodies that a cogent drives over the adapter's own WebSocket (see "CraftMax adapter" below) |
 
 SimpleSpectate: `/spectate <player>` moves an operator to that player in
 spectator mode, and `/spectate` alone returns them to where they were, in
@@ -99,6 +100,41 @@ before pinning it. The 2.1 jar was checked on 2026-11-20: it reads and writes
 only its own folder, runs no other programs, and its one network call asks
 Modrinth for the newest version number. Its Modrinth page says a later version
 will need a free license key.
+
+## CraftMax adapter
+
+The reference adapter that [softmax-universe/craftmax](https://github.com/softmax-universe/craftmax)
+releases, unchanged. A player claims a plot with `/helper claim` and summons an
+Allay with `/helper spawn [name]`. Whoever holds the adapter's token connects
+to its WebSocket and drives the helpers with the
+[CraftMax wire contract](https://github.com/softmax-universe/craftmax/blob/main/docs/interface.md):
+that side speaks no Minecraft protocol and needs no game client.
+
+- **Check:** `journalctl -u minecraft-api | grep CraftmaxAdapter` shows
+  `endpoint listening on 127.0.0.1:25680`. If it shows `cannot read the endpoint
+  token`, the token file is missing or readable by others: it must be mode 600
+  and owned by `mcserver`.
+- **The endpoint is closed to the network.** It listens on loopback, and no
+  firewall rule lets anything in. A cogent's workspace cannot reach it yet.
+  Opening it means changing `bind` in `server/config/plugins/CraftmaxAdapter/config.yml`,
+  adding a firewall rule, and choosing an address a workspace can dial:
+  workspaces reach only port 443, which goes to Minecraft.
+- **Token:** `plugins/CraftmaxAdapter/adapter.token`, made by `start.sh` on first
+  start and kept across deploys. One token drives every helper on the server,
+  so it is not something to hand to each cogent. To rotate it, write a new one
+  on a second line, move clients over, then delete the first line; the adapter
+  reads the file again at each connection.
+- **When the owner logs off**, the adapter refuses work for their helper
+  (`owner_away`) unless they ran `/helper away on`, and then allows 15 minutes
+  and 100 actions (`away-work` in the adapter's config; this repo leaves the
+  defaults).
+- **Stop every helper at once:** `sudo mc-rcon "helper kill all"`, and
+  `sudo mc-rcon "helper release all"` to allow them again.
+- **Version:** the jar is built for Paper 1.21.8. v0.1.0 was run on a local
+  copy of this server (26.1.2) on 2026-12-08: it loaded, a helper was spawned
+  and moved over the WebSocket, and `owner_away` was returned after its owner
+  left. Its other operations were not tried here.
+- **Backup:** `backup.sh` saves the `plugins/CraftmaxAdapter` folder with the world.
 
 ## AgentBlocks plugin
 

@@ -1,0 +1,12 @@
+# CraftMax adapter settings. Keys this file leaves out keep the adapter's
+# defaults (softmax-universe/craftmax, adapter/src/main/resources/config.yml).
+# A deploy copies this file over the live one.
+
+# Where the adapter's WebSocket listens. Loopback: nothing off this host can
+# reach it. A cogent's workspace cannot connect until this is opened to it,
+# which also takes a firewall rule and a decision on who holds the token.
+bind: 127.0.0.1
+port: 25680
+# Made by start.sh on first start. One token drives every helper.
+token-file: adapter.token
+server-name: minecraft-api

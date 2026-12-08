@@ -34,13 +34,16 @@ echo "$AGENTBLOCKS_SHA256  $server_dir/plugins/AgentBlocks.jar" | sha256sum -c -
 curl -fsSL -o "$server_dir/plugins/SimpleSpectate.jar" "$SIMPLESPECTATE_URL"
 echo "$SIMPLESPECTATE_SHA512  $server_dir/plugins/SimpleSpectate.jar" | sha512sum -c -
 
+curl -fsSL -o "$server_dir/plugins/CraftmaxAdapter.jar" "$CRAFTMAX_URL"
+echo "$CRAFTMAX_SHA256  $server_dir/plugins/CraftmaxAdapter.jar" | sha256sum -c -
+
 # The jars above are all the plugins there are. Any other jar is one an earlier
 # version of this script installed and this one does not, so it goes: a deploy
 # that drops a plugin removes it. This comes after the downloads, so a deploy
 # that fails part way removes nothing. Each plugin's data folder stays.
 for jar in "$server_dir"/plugins/*.jar; do
   case "$(basename "$jar")" in
-    AuthMe.jar|AgentBlocks.jar|SimpleSpectate.jar) ;;
+    AuthMe.jar|AgentBlocks.jar|SimpleSpectate.jar|CraftmaxAdapter.jar) ;;
     *) echo "Removing $jar: this repo no longer installs it"; rm -f "$jar" ;;
   esac
 done
