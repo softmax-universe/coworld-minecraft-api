@@ -77,6 +77,11 @@ there too.
 `server/fetch.sh` downloads each plugin at the version and checksum pinned in
 `server/versions.env`. A new or changed plugin needs a restart to load.
 
+`fetch.sh` installs these three and removes any other jar from `plugins/`, so
+a deploy that drops a plugin removes it from the server. To add a plugin, add
+it to `fetch.sh`: a jar copied into `plugins/` by hand is deleted by the next
+deploy. A removed plugin's data folder (`plugins/<Name>/`) is left in place.
+
 | Plugin | What it is for |
 | --- | --- |
 | AuthMe | Password login for player names (see `docs/login.md`) |
