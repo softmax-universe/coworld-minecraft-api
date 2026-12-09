@@ -1,0 +1,21 @@
+# CraftMax adapter settings. Keys this file leaves out keep the adapter's
+# defaults (softmax-universe/craftmax, adapter/src/main/resources/config.yml).
+# A deploy copies this file over the live one.
+
+# Where the adapter's WebSocket listens. Loopback: only a program on this host
+# can reach it, and that program is the CraftMax gateway (server/craftmax-gateway),
+# which passes each cogent's instructions through for its own player's helper.
+bind: 127.0.0.1
+port: 25680
+# Made by start.sh on first start. One token drives every helper.
+token-file: adapter.token
+server-name: minecraft-api
+# How long, and for how many actions, a helper may work after its owner has
+# left the game, once the owner has typed `/helper away on`. The adapter's
+# defaults (15 minutes, 100 actions) are placeholders for a host to replace.
+# Here a cogent is meant to keep working while its user is away, so the caps
+# are a week and a million actions: a backstop, not a budget. The count starts
+# again each time the owner leaves.
+away-work:
+  minutes: 10080
+  actions: 1000000

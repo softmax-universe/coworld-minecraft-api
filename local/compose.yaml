@@ -9,12 +9,29 @@ services:
       dockerfile: local/Dockerfile
     ports:
       - "127.0.0.1:25565:25565"
+      - "127.0.0.1:25681:25681"
     environment:
       # The EC2 box uses 16G. 2G is enough for a few local bots.
       MC_HEAP: 2G
     volumes:
       - minecraft-api-data:/opt/minecraft-api
     stop_grace_period: 60s
+
+  # The CraftMax gateway, which on the EC2 box is a second systemd service.
+  # It shares the server's network and files, as it does there. Linking is on
+  # localhost:25681.
+  craftmax-gateway:
+    build:
+      context: ..
+      dockerfile: local/Dockerfile
+    network_mode: service:minecraft-api
+    working_dir: /opt/minecraft-api/craftmax-gateway
+    command: ["node", "gateway.mjs"]
+    environment:
+      SOFTMAX_API: ${SOFTMAX_API:-https://softmax.com/api/observatory}
+    volumes:
+      - minecraft-api-data:/opt/minecraft-api
+    restart: unless-stopped
 
 volumes:
   minecraft-api-data:

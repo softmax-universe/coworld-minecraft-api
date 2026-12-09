@@ -10,7 +10,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 server_dir=/opt/minecraft-api
 
 # The -devel package adds jcmd, used for diagnosing a slow server (see RUNBOOK.md).
-dnf install -y java-25-amazon-corretto-headless java-25-amazon-corretto-devel nftables python3 tar
+# Node.js runs the CraftMax gateway (see RUNBOOK.md).
+dnf install -y java-25-amazon-corretto-headless java-25-amazon-corretto-devel nftables python3 tar gzip nodejs24 nodejs24-npm
 
 id mcserver &>/dev/null || useradd --system --home-dir "$server_dir" --shell /sbin/nologin mcserver
 mkdir -p "$server_dir" /var/backups/minecraft-api
@@ -22,6 +23,7 @@ if [[ -f "$server_dir/server.properties" ]]; then
 fi
 
 "$here/fetch.sh" "$server_dir"
+"$here/fetch-gateway.sh" "$server_dir"
 
 if [[ -n "$saved_rcon_line" ]]; then
   sed -i "s|^rcon.password=.*|${saved_rcon_line}|" "$server_dir/server.properties"
@@ -39,11 +41,14 @@ systemctl enable --now nftables
 systemctl reload nftables
 
 install -m 0644 "$here/systemd/minecraft-api.service" /etc/systemd/system/
+install -m 0644 "$here/systemd/minecraft-api-craftmax.service" /etc/systemd/system/
 install -m 0644 "$here/systemd/minecraft-api-backup.service" /etc/systemd/system/
 install -m 0644 "$here/systemd/minecraft-api-backup.timer" /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable minecraft-api.service minecraft-api-backup.timer
+systemctl enable minecraft-api.service minecraft-api-craftmax.service minecraft-api-backup.timer
 systemctl restart minecraft-api.service
+# After Paper: the gateway reads two files the adapter and start.sh make on first start, and retries until they exist.
+systemctl restart minecraft-api-craftmax.service
 systemctl start minecraft-api-backup.timer
 
 echo "Installed. Waiting for the server to accept RCON commands..."

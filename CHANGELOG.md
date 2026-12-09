@@ -3,6 +3,15 @@
 Changes to the live server that a bot author may need to know about: the
 Minecraft version, the login rules, and the world rules.
 
+## 2026-12-08
+
+- The server has the CraftMax adapter: a player can claim a plot
+  (`/helper claim`) and summon a helper, an Allay (`/helper spawn`). A player
+  who uses the Pomme client has their helper driven by their own cogent, which
+  needs no Minecraft client or login for it. `/helper away on` lets it keep
+  working after the player leaves. The player talks to their cogent by
+  addressing the helper in game chat. Bots that join as players are unaffected.
+
 ## 2026-11-30
 
 - The server now logs who placed each block (AgentBlocks plugin), and Pomme

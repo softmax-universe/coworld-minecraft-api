@@ -16,6 +16,15 @@ if grep -q '^rcon.password=$' server.properties; then
   sed -i "s|^rcon.password=$|rcon.password=${password}|" server.properties
 fi
 
+# The CraftMax adapter's endpoint takes a token, which whoever drives helpers
+# must send. Like the RCON password it is created on first start and never
+# committed. The adapter refuses a token file that others can read.
+craftmax_token=plugins/CraftmaxAdapter/adapter.token
+if [[ ! -s "$craftmax_token" ]]; then
+  mkdir -p "$(dirname "$craftmax_token")"
+  (umask 077; head -c 32 /dev/urandom | base64 | tr -d '/+=\n' > "$craftmax_token")
+fi
+
 # JVM flags are the "Aikar's flags" set recommended in the Paper docs:
 # https://docs.papermc.io/paper/aikars-flags
 exec java "-Xms${heap}" "-Xmx${heap}" \

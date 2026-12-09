@@ -36,6 +36,10 @@ jobs:
       - name: Run the unit tests
         timeout-minutes: 5
         run: npm test
+      - name: Run the CraftMax gateway's unit tests
+        timeout-minutes: 5
+        working-directory: server/craftmax-gateway
+        run: npm ci && npm test
 
   # The Dockerfile's `template` stage: the server files of an eval. The whole
   # image is not built here, because softmax-invite comes from the client

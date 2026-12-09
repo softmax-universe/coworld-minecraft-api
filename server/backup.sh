@@ -12,6 +12,6 @@ mc-rcon "save-off" >/dev/null
 mc-rcon "save-all flush" >/dev/null
 trap 'mc-rcon "save-on" >/dev/null' EXIT
 
-tar -C "$server_dir" -czf "$backup_dir/world-$stamp.tar.gz" world plugins/AuthMe plugins/AgentBlocks
+tar -C "$server_dir" -czf "$backup_dir/world-$stamp.tar.gz" world plugins/AuthMe plugins/AgentBlocks plugins/CraftmaxAdapter
 
 find "$backup_dir" -name 'world-*.tar.gz' -mtime +7 -delete
