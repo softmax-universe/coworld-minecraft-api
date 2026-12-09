@@ -12,6 +12,11 @@
 // one bridge per player, each seeing only that player's helpers, and the
 // HTTP endpoint a player's game client links through.
 //
+// The player and their cogent also talk through here. What the player says to
+// their helper in game chat (its name first, or a whisper to it) reaches the
+// cogent as chat, and what the cogent says is whispered to the player by the
+// helper. The game client has no connection to Softmax of its own.
+//
 // Linking: the client sends `PUT /v1/link` with a Softmax credential as an
 // OAuth bearer token (RFC 6750) and the player's name. The credential is one
 // the client had made for this gateway, which the player approved in their
@@ -45,6 +50,16 @@ export function offlineUuid(name) {
  */
 export function ownerId(playerKey, name) {
   return 'p_' + createHmac('sha256', playerKey).update(offlineUuid(name)).digest('hex')
+}
+
+/**
+ * The class the adapter has on record for a player: `adult` when an operator
+ * has said so, and otherwise `minor`. `classes` is the text of its
+ * `classes.yml`, which maps a player's UUID to their class.
+ */
+export function classIn(classes, name) {
+  const line = new RegExp(`^['"]?${offlineUuid(name)}['"]?:\\s*['"]?adult['"]?\\s*$`, 'm')
+  return line.test(classes) ? 'adult' : 'minor'
 }
 
 /** `wss://<api>/v2/workspaces/<id>/aide/2/frontend`, as aide-sdk builds it. */
@@ -145,10 +160,11 @@ class OwnerView extends EventEmitter {
 export class Gateway {
   /**
    * `connector` is upstream's Connector on the adapter; `bridge` makes an
-   * upstream Aide2Bridge from `{ connector, url, token }`.
+   * upstream Aide2Bridge from `{ connector, workspace, token, chatBody,
+   * chatOwner }`.
    */
-  constructor({ connector, bridge, links, playerKey, log = console.log }) {
-    Object.assign(this, { connector, makeBridge: bridge, links, playerKey, log })
+  constructor({ connector, bridge, links, playerKey, classOf = () => 'minor', log = console.log }) {
+    Object.assign(this, { connector, makeBridge: bridge, links, playerKey, classOf, log })
     this.owners = new Map() // body -> owner id
     this.seen = new Map() // body -> { appeared, state }: the latest of each
     this.views = new Map() // owner id -> OwnerView
@@ -187,26 +203,31 @@ export class Gateway {
     const view = this.views.get(owner)
     if (view?.listening) view.emit('notification', event)
   }
-  #hasHelper(owner) {
-    for (const [body, held] of this.owners) if (held === owner && this.connector.routes.has(body)) return true
-    return false
+  /** The helper of this owner that the adapter has now, if any. */
+  #helper(owner) {
+    for (const [body, held] of this.owners) if (held === owner && this.connector.routes.has(body)) return body
+    return null
   }
   /** Runs a bridge for each linked player who has a helper, and no other. */
   reconcile() {
     const wanted = new Map()
     for (const link of this.links.all()) {
       const owner = ownerId(this.playerKey, link.player)
-      if (link.token && this.#hasHelper(owner)) wanted.set(link.player.toLowerCase(), { link, owner })
+      const body = this.#helper(owner)
+      if (link.token && body) wanted.set(link.player.toLowerCase(), { link, owner, body })
     }
     for (const [player, running] of this.bridges) {
       const want = wanted.get(player)
-      if (!want || want.link.token !== running.token || want.link.workspace !== running.workspace) this.#stopBridge(player)
+      // A bridge carries chat for one helper, fixed when it starts.
+      if (!want || want.link.token !== running.token || want.link.workspace !== running.workspace || want.body !== running.body) this.#stopBridge(player)
     }
-    for (const [player, { link, owner }] of wanted) if (!this.bridges.has(player)) this.#startBridge(player, link, owner)
+    for (const [player, { link, owner, body }] of wanted) if (!this.bridges.has(player)) this.#startBridge(player, link, owner, body)
   }
-  #startBridge(player, link, owner) {
+  #startBridge(player, link, owner, body) {
     const view = new OwnerView(this, owner)
-    const bridge = this.makeBridge({ connector: view, workspace: link.workspace, token: link.token })
+    // Chat is pinned to this helper and its owner: the bridge passes on only
+    // what that player says to that helper, and replies only through it.
+    const bridge = this.makeBridge({ connector: view, workspace: link.workspace, token: link.token, chatBody: body, chatOwner: owner })
     bridge.on('status', (status) => {
       this.log(`${link.player}: ${status.state}`)
       // Softmax refused the credential. Trying again cannot help; the player's
@@ -216,8 +237,10 @@ export class Gateway {
         this.links.forgetToken(link.player)
       }
     })
+    // How a reply to the player ended, never what it said.
+    bridge.on('chat-result', (outcome) => this.log(`${link.player}: reply to the player: ${outcome?.source} ${outcome?.result?.status} ${outcome?.result?.code}`))
     this.views.set(owner, view)
-    this.bridges.set(player, { bridge, view, owner, token: link.token, workspace: link.workspace })
+    this.bridges.set(player, { bridge, view, owner, body, token: link.token, workspace: link.workspace })
     this.log(`${link.player}: connecting their helper to workspace ${link.workspace}`)
     bridge.start()
   }
@@ -229,9 +252,37 @@ export class Gateway {
     running.bridge.stop()
     this.log(`${player}: disconnected from their workspace`)
   }
+  /** `adult` or `minor`, for the linked player with this owner id. Anyone else is a minor. */
+  playerClass(owner) {
+    const link = this.links.all().find((link) => ownerId(this.playerKey, link.player) === owner)
+    return link && this.classOf(link.player) === 'adult' ? 'adult' : 'minor'
+  }
+  /**
+   * What upstream's Connector asks before it lets text through to a player
+   * (`textSafety.context`): whose helper this is and which rules apply. Free
+   * text is for a player an operator has marked an adult (`helper class <name>
+   * adult`); the filter holds anyone else to its few fixed sentences, whatever
+   * `mode` says here. The class is read from the adapter's own record each
+   * time, so a change takes effect at once.
+   */
+  textContext(body) {
+    const seen = this.seen.get(body)
+    const owner = seen?.state?.message.params.data.owner ?? seen?.appeared.message.params.data.owner
+    if (!seen || !owner) return null
+    return {
+      owner: this.owners.get(body),
+      available: true,
+      policy: {
+        data_class: this.playerClass(this.owners.get(body)),
+        mode: 'blocklist-moderation',
+        owner_online: owner.online === true,
+        reply_allowed: true,
+      },
+    }
+  }
   /** What a client needs to know before it links: no credential is asked for. */
   playerStatus(player) {
-    return { linked: Boolean(this.links.get(player)?.token), helper: this.#hasHelper(ownerId(this.playerKey, player)) }
+    return { linked: Boolean(this.links.get(player)?.token), helper: this.#helper(ownerId(this.playerKey, player)) !== null }
   }
   status() {
     return { adapter_connected: this.connector.health().some((server) => server.ready), helpers: this.owners.size, links: this.links.all().length, connected: this.bridges.size }
@@ -316,7 +367,11 @@ async function main() {
   const { Connector } = await import(pathToFileURL(path.join(upstream, 'connector', 'index.mjs')))
   const { Aide2Bridge } = await import(pathToFileURL(path.join(upstream, 'connector', 'aide2.mjs')))
 
+  let gateway
   const connector = new Connector({
+    // Text for a player (a cogent's chat reply) goes through upstream's filter,
+    // which keeps a ledger of what it has refused in this folder.
+    textSafety: { root: env('CRAFTMAX_TEXT_LEDGER', path.join(here, 'text-ledger')), context: (body) => gateway.textContext(body) },
     servers: [{
       id: env('CRAFTMAX_SERVER_NAME', 'minecraft-api'),
       url: env('CRAFTMAX_ADAPTER_URL', 'ws://127.0.0.1:25680'),
@@ -324,15 +379,18 @@ async function main() {
     }],
   })
   const links = new Links(env('CRAFTMAX_LINKS', path.join(here, 'links.json')))
-  const gateway = new Gateway({
+  gateway = new Gateway({
     connector,
     links,
     playerKey: readFileSync(path.join(adapterDir, 'player-key')),
-    bridge: ({ connector, workspace, token }) => {
+    classOf: (player) => {
+      try { return classIn(readFileSync(path.join(adapterDir, 'classes.yml'), 'utf8'), player) } catch { return 'minor' }
+    },
+    bridge: ({ connector, workspace, token, chatBody, chatOwner }) => {
       // Aide2Bridge only builds addresses for an API at the root of its host,
       // and Softmax's is under a path. It is given a placeholder and then the
       // real address, built the way aide-sdk builds it.
-      const bridge = new Aide2Bridge({ connector, platformURL: 'https://softmax.com', workspaceId: workspace, token })
+      const bridge = new Aide2Bridge({ connector, platformURL: 'https://softmax.com', workspaceId: workspace, token, chatBody, chatOwner })
       bridge.url = relayUrl(api, workspace)
       return bridge
     },

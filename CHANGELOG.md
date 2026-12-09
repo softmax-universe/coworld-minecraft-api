@@ -9,7 +9,8 @@ Minecraft version, the login rules, and the world rules.
   (`/helper claim`) and summon a helper, an Allay (`/helper spawn`). A player
   who uses the Pomme client has their helper driven by their own cogent, which
   needs no Minecraft client or login for it. `/helper away on` lets it keep
-  working after the player leaves. Bots that join as players are unaffected.
+  working after the player leaves. The player talks to their cogent by
+  addressing the helper in game chat. Bots that join as players are unaffected.
 
 ## 2026-11-30
 

@@ -149,6 +149,21 @@ other. The cogent then moves the helper with the tools it is offered
 in the game. Both connections are craftmax's own code (its `Connector` and
 `Aide2Bridge`), fetched at the commit in `versions.env`.
 
+- **Chat.** A player talks to their cogent through their helper, and the
+  Pomme client has no connection to Softmax of its own. What the player says
+  to the helper in game chat (its name first, as in `Pip, build a hut`, or
+  `/w Pip ...`) reaches their cogent as chat. What the cogent says back is
+  whispered to that player by the helper; nobody else sees it, and it is
+  dropped if the player is not in the game.
+- **A cogent's own words reach only a player marked an adult.** Every reply
+  goes through craftmax's text filter. For a player the adapter has as a minor,
+  which is everyone until an operator says otherwise, the filter replaces the
+  reply with one of a few fixed sentences (`I can help with Minecraft jobs
+  inside your claim.`). To let a player's cogent speak freely to them, while
+  they are online: `sudo mc-rcon "helper class <player> adult"`. It takes
+  effect at once and is kept in `plugins/CraftmaxAdapter/classes.yml`. Replies
+  are still checked against the filter's blocklist. The filter's ledger of
+  refused text (hashes only) is `craftmax-gateway/text-ledger/`.
 - **Linking.** A player's Pomme client first asks what the gateway has for
   them (`POST /v1/link/status` with `{"player": "<name>"}`, no credential).
   If they have a helper and the gateway holds no credential for them, the
@@ -177,7 +192,8 @@ in the game. Both connections are craftmax's own code (its `Connector` and
 - **Check:** `curl -s localhost:25681/healthz` shows `adapter_connected`, the
   number of helpers, links, and workspaces connected.
   `journalctl -u minecraft-api-craftmax` has a line each time a player's helper
-  is connected to or disconnected from their workspace.
+  is connected to or disconnected from their workspace, and one for how each
+  reply to a player ended (never its text).
 - **Restarts.** The service restarts with Paper. It exits and retries every 10
   seconds while the adapter's `adapter.token` or `player-key` is not there
   yet, which is normal for the first minute after a first install.
@@ -188,8 +204,11 @@ in the game. Both connections are craftmax's own code (its `Connector` and
   offline mode, where a name fixes the UUID.
 - **Tried on 2026-12-08** on a local copy with a stand-in for Softmax: two
   players each linked and spawned a helper; each cogent saw and moved only its
-  own, and one kept moving its helper after its player left. Not yet tried
-  against the real relay and a real workspace.
+  own, and one kept moving its helper after its player left. What a player
+  said to their helper reached their cogent and no other; the cogent's reply
+  was whispered to that player alone, as a fixed sentence until the player was
+  marked an adult and in its own words after. Not yet tried against the real
+  relay and a real workspace.
 
 ## AgentBlocks plugin
 
