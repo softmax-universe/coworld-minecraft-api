@@ -216,8 +216,12 @@ SDK needs Node.js 24, which `install.sh` installs.
   own, and one kept moving its helper after its player left. What a player
   said to their helper reached their cogent and no other; the cogent's reply
   was whispered to that player alone, as a fixed sentence until the player was
-  marked an adult and in its own words after. Not yet tried against the real
-  relay and a real workspace.
+  marked an adult and in its own words after.
+- **Tried the same day against softmax.com**, on a local copy of the server
+  with the real Pomme client: after the browser approval the gateway
+  connected to a real workspace and its cogent was `ready`; the cogent
+  answered what the player said to the helper, moved the helper, and moved
+  it again after the player had left. Not yet tried on the live host.
 
 ## AgentBlocks plugin
 
