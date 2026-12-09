@@ -14,12 +14,12 @@ test('offline UUIDs are the ones a server in offline mode gives', () => {
   assert.notEqual(ownerId(KEY, 'Notch'), ownerId(KEY, 'notch'))
 })
 
-test('a player is an adult only when the adapter\'s record says so', () => {
+test('a player is a minor only when the adapter\'s record says so', () => {
   const classes = `${offlineUuid('Ada')}: adult\n'${offlineUuid('Bob')}': minor\n`
   assert.equal(classIn(classes, 'Ada'), 'adult')
   assert.equal(classIn(classes, 'Bob'), 'minor')
-  assert.equal(classIn(classes, 'Eve'), 'minor')
-  assert.equal(classIn('', 'Ada'), 'minor')
+  assert.equal(classIn(classes, 'Eve'), 'adult')
+  assert.equal(classIn('', 'Ada'), 'adult')
 })
 
 test('the relay address keeps the path the Softmax API is under', () => {
@@ -87,9 +87,10 @@ test('a bridge runs for a linked player with a helper, and sees only that helper
   assert.equal(bridges.length, 1)
   const [ada] = bridges
   assert.deepEqual([ada.workspace, ada.token, ada.started], ['ws_a', 't1', true])
-  // Text for her is free only once the adapter's record says she is an adult.
+  // Text for her is free unless the adapter's record says she is a minor.
+  gateway.classOf = () => 'minor'
   assert.equal(gateway.textContext('h_ada').policy.data_class, 'minor')
-  gateway.classOf = (player) => (player === 'Ada' ? 'adult' : 'minor')
+  gateway.classOf = () => 'adult'
   assert.deepEqual(gateway.textContext('h_ada'), { owner: ownerId(KEY, 'Ada'), available: true, policy: { data_class: 'adult', mode: 'blocklist-moderation', owner_online: false, reply_allowed: true } })
   assert.equal(gateway.textContext('h_bob').policy.data_class, 'minor')
   assert.equal(gateway.textContext('h_nobody'), null)

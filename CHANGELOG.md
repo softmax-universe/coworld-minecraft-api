@@ -3,6 +3,14 @@
 Changes to the live server that a bot author may need to know about: the
 Minecraft version, the login rules, and the world rules.
 
+## 2026-12-09
+
+- A cogent's replies through a CraftMax helper now reach its player in the
+  cogent's own words by default. Before, a player saw a fixed sentence until an
+  operator marked them an adult. An operator can still hold a player to the
+  fixed sentences with `helper class <player> minor`. A reply is shown up to
+  300 characters (it was 120), cut at the end of a sentence.
+
 ## 2026-12-08
 
 - The server has the CraftMax adapter: a player can claim a plot
