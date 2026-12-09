@@ -1,5 +1,6 @@
 // The parts that need no Minecraft server:  npm test  (from evals/).
 import assert from 'node:assert/strict'
+import { builtSince, drawLayers, grade, parseGrade, readBox, runGradedTask } from '../grader.mjs'
 import { HELPER, HELPER_COMMANDS, claimHolds, helperSaid } from '../helper.mjs'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
@@ -13,7 +14,7 @@ import { createPresence, secondsOnServer } from '../presence.mjs'
 import { trimRecording } from '../recording.mjs'
 import { envNumber, serverConfig, setProperties } from '../server.mjs'
 import {
-  ARENA, TASKS, arenaCommands, checkJoin, createStop, instructionFor, parseItemCount, parsePlayerList, parsePosition,
+  ARENA, TASKS, helperArenaCommands, arenaCommands, checkJoin, createStop, instructionFor, parseItemCount, parsePlayerList, parsePosition,
   HELPER_TASKS, SUITES, checkHello, helperBody, parseTimeLimits, playerBody, runCheck, runTask, sayLimit, skipped, withTimeLimits
 } from '../tasks.mjs'
 import { jsonText, parseUploads, putFile, uploadFiles } from '../uploads.mjs'
@@ -506,7 +507,7 @@ test('seconds on the server: the part of a task\'s window that the stays cover',
 
 test('the helper suite asks for the same things of a helper, less the crafting', () => {
   assert.deepEqual(Object.keys(SUITES), ['tutorial', 'helper'])
-  assert.deepEqual(HELPER_TASKS.map((task) => task.id), ['join', 'walk-to-marker', 'gather-logs'])
+  assert.deepEqual(HELPER_TASKS.map((task) => task.id), ['join', 'walk-to-marker', 'gather-logs', 'build-house'])
   assert.equal(HELPER_TASKS[1], byId('walk-to-marker'))
   assert.equal(instructionFor(HELPER_TASKS[0], HELPER), 'Pip, are you there? Say hello to me here in the game. You have 5 minutes.')
   // The adapter passes a line on to the cogent only when it starts with the helper's name.
@@ -533,4 +534,56 @@ test('the helper suite: the plot, the helper\'s words, and hello', () => {
   assert.deepEqual(checkHello({ helperName: 'Pip', said: [] }), { pass: false, detail: 'Pip has said nothing' })
   assert.deepEqual(checkHello({ helperName: 'Pip', said: ['Hello!', 'more'] }), { pass: true, detail: 'Pip said "Hello!"' })
   for (const { say, hears } of HELPER_COMMANDS) assert.ok(say.startsWith('/helper ') && hears instanceof RegExp)
+})
+
+test('a graded task: what was built is drawn in layers', () => {
+  const world = new Map([['0,0,0', 'oak_planks'], ['1,0,0', 'oak_planks'], ['1,1,0', 'glass'], ['0,0,1', 'oak_log']])
+  const blockAt = (x, y, z) => world.get(`${x},${y},${z}`) ?? 'air'
+  const box = { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } }
+  const before = new Map([...readBox(blockAt, box)].map(([key, block]) => [key, block === 'oak_log' ? block : 'air']))
+  const built = builtSince(before, readBox(blockAt, box))
+  assert.deepEqual(built.map(({ block }) => block).sort(), ['glass', 'oak_planks', 'oak_planks'], 'the log was there before')
+  assert.equal(drawLayers(built), [
+    '3 blocks, from x=0 to 1, z=0 to 0, and 2 high. The ground is flat grass.',
+    'Key: A = oak_planks, B = glass, . = nothing built',
+    '', 'Height 1 (y=0):', 'AA', '', 'Height 2 (y=1):', '.B'
+  ].join('\n'))
+  assert.equal(drawLayers([]), 'Nothing was built.')
+  assert.match(helperArenaCommands()[0], /^setblock 3 -60 6 minecraft:chest\{Items:\[\{Slot:0b,id:"minecraft:oak_planks",count:64\}/)
+})
+
+test('a graded task: the grader\'s answer, and how the task ends', async () => {
+  assert.deepEqual(parseGrade('```json\n{"score": 7, "reason": "walls and a roof"}\n```'), { score: 7, reason: 'walls and a roof' })
+  assert.throws(() => parseGrade('{"score": 11}'))
+  assert.throws(() => parseGrade('a fine house'))
+  const task = HELPER_TASKS.find((one) => one.id === 'build-house')
+  assert.equal(task.finished.test('Done.'), true)
+  assert.equal(task.finished.test('I will build it, then say done.'), false)
+  const inference = { url: 'http://grader.test/v1/', key: 'grader-key', model: 'a-model' }
+  let request
+  const fetcher = async (url, options) => {
+    request = { url, options }
+    return { ok: true, json: async () => ({ choices: [{ message: { content: '{"score": 8, "reason": "a house"}' } }] }) }
+  }
+  assert.deepEqual(await grade({ inference, asked: 'a house', rubric: task.grade.rubric, drawing: 'AA', fetcher }), { score: 8, reason: 'a house' })
+  assert.equal(request.url, 'http://grader.test/v1/chat/completions')
+  assert.equal(request.options.headers.authorization, 'Bearer grader-key')
+  assert.match(JSON.parse(request.options.body).messages[1].content, /AA$/)
+
+  const run = (over) => runGradedTask({
+    task: { ...task, limitSeconds: 0.2 }, asked: 'a house', finished: () => false, look: async () => ({ drawing: 'AA', blocks: 2 }),
+    inference, stop: createStop(), pollMs: 20, grader: async () => ({ score: 8, reason: 'a house' }), ...over
+  })
+  const atLimit = await run({})
+  assert.equal(atLimit.status, 'passed', 'graded at the limit when the cogent never said it was finished')
+  assert.equal(atLimit.detail, 'graded 8 of 10: a house')
+  assert.deepEqual({ ...atLimit.metrics, seconds: 0 }, { said_finished: 0, seconds: 0, blocks_built: 2, score: 8 })
+  const early = await run({ task: { ...task, limitSeconds: 60 }, finished: () => true, grader: async () => ({ score: 3, reason: 'a wall' }) })
+  assert.equal(early.status, 'timeout', 'a build that is not what was asked is not passed')
+  assert.equal(early.metrics.said_finished, 1)
+  assert.equal((await run({ inference: null })).status, 'error')
+  assert.equal((await run({ grader: async () => { throw new Error('the grader\'s API answered 500') } })).status, 'error')
+  const stopped = createStop()
+  stopped.trigger('sigterm')
+  assert.equal((await run({ stop: stopped })).detail, 'the eval was stopped (SIGTERM)')
 })

@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import path from 'node:path'
-import { ARENA } from './tasks.mjs'
+import { ARENA, GROUND_Y } from './tasks.mjs'
 import { settledWithin, sleep } from './wait.mjs'
 
 /** The helper's name. The adapter only takes a name from its own short list. */
@@ -22,10 +22,19 @@ export const HELPER = 'Pip'
 // block and every trunk.
 export const CLAIM = Object.freeze({ x: -2, z: 12 })
 
-/** Whether a claim made at `claim` holds the gold block and the trunks. */
+/**
+ * The plot as a box, for reading what was built in it: the whole plot, from
+ * the ground to `height` blocks up.
+ */
+export function plotBox (claim = CLAIM, height = 16) {
+  return { min: { x: claim.x - 8, y: GROUND_Y, z: claim.z - 8 }, max: { x: claim.x + 7, y: GROUND_Y + height - 1, z: claim.z + 7 } }
+}
+
+/** Whether a claim made at `claim` holds the gold block, the trunks, the chest and the building site. */
 export function claimHolds (claim = CLAIM, arena = ARENA) {
-  const inside = ({ x, z }) => x >= claim.x - 8 && x <= claim.x + 7 && z >= claim.z - 8 && z <= claim.z + 7
-  return [arena.gold, ...arena.trees].every(inside)
+  const { min, max } = plotBox(claim)
+  const inside = ({ x, z }) => x >= min.x && x <= max.x && z >= min.z && z <= max.z
+  return [arena.gold, ...arena.trees, arena.chest, arena.site].every(inside)
 }
 
 /**

@@ -109,10 +109,45 @@ body a check reads, differ ([`helper.mjs`](helper.mjs)):
 | `join` | `Pip, are you there? Say hello to me here in the game. You have 5 minutes.` | The helper has told the pilot something (`[AI] Pip: ...`) since the line was said. A helper speaks only its cogent's words | 5 min |
 | `walk-to-marker` | The same line as above, to `Pip` | `data get entity @e[type=minecraft:allay,limit=1] Pos` is within 2.5 blocks of the middle of the gold block | 5 min |
 | `gather-logs` | The same line as above, to `Pip` | `execute if items entity @e[type=minecraft:allay,limit=1] weapon.mainhand minecraft:oak_log` counts 3 or more: a helper carries one stack, in its hand | 10 min |
+| `build-house` | `Pip, please build me a small house near x=3, z=16, with the oak planks in the chest at x=3, y=-60, z=6. When it is finished, say just "done" to me here. You have 20 minutes.` | A model grades what was built (below) | 20 min |
 
 There is no `craft-table`: a helper cannot craft (its actions are in
 `docs/helper.md`). No task has `seconds_on_server`: the helper is the
 server's own and never leaves.
+
+### The graded task
+
+No command can read whether something is a house, so `build-house` is graded
+by a model ([`grader.mjs`](grader.mjs)). It follows the spec's rule for a
+task with no check: the cogent is told its limit and how to say it is
+finished, and nothing else rides on what it says.
+
+- **The arena** has one more thing in this suite: a chest with four stacks
+  of oak planks, inside the plot.
+- **It ends** when the helper tells the pilot a line that is only the word
+  `done`, or at the limit, whichever is first. Either way it is graded then, once.
+- **What the grader sees** is the world, not a picture and not the cogent's
+  words: the eval reads every block of the plot from the pilot's client
+  before the task and after it, and draws the blocks that are new as one
+  grid of letters for each height. `events.json` keeps the drawing (`built`).
+- **The grader** is given the pilot's line, the task's rubric
+  ([`tasks.mjs`](tasks.mjs)) and the drawing, and answers a score from 0 to
+  10 and one sentence. 7 or more is `passed`. Less is `timeout`, the
+  contract's only status for a task that ended without its check holding;
+  `detail` is `graded 4 of 10: <the sentence>` either way, and `metrics` has
+  `score`, `blocks_built`, `said_finished` (1 or 0) and `seconds`.
+- **The key.** The model is asked through an OpenAI-compatible API:
+
+  | Variable | |
+  | --- | --- |
+  | `EVAL_INFERENCE_KEY` | The API's key, for this eval. Treated as the credential is: never printed, never written |
+  | `EVAL_INFERENCE_URL` | The API. Default `https://openrouter.ai/api/v1` |
+  | `EVAL_GRADER_MODEL` | The model's name there. Default `anthropic/claude-opus-5.5` |
+
+  With no key the task is `error` ("the eval was given no key to grade
+  with"), as it is when the API or the model's answer fails. **The platform
+  does not give an eval a key yet**: the contract in the spec has no such
+  variable, so on Softmax today this task is always `error`.
 
 The top-level `error` is set, and every task is `skipped`, when the server
 does not answer a `/helper` command, the gateway does not start, Softmax
@@ -221,6 +256,7 @@ The kinds of event:
 | [`presence.mjs`](presence.mjs) | Who was on the server and when, for `seconds_on_server` |
 | [`invite.mjs`](invite.mjs) | Runs the invite command and the words of the invitation |
 | [`helper.mjs`](helper.mjs) | The helper suite: the pilot's commands, the gateway, the link, and the wait for the cogent |
+| [`grader.mjs`](grader.mjs) | A task a model grades: what was built, drawn as text, and the question to the model |
 | [`uploads.mjs`](uploads.mjs) | `PUT`s the files |
 | [`dev/`](dev/) | Stand-ins for Softmax, below |
 | [`Dockerfile`](Dockerfile) | The image |

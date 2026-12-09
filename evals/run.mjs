@@ -14,14 +14,15 @@ import { EventEmitter } from 'node:events'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { CLAIM, HELPER, HELPER_COMMANDS, cogentReady, helperSaid, linkPilot, startGateway } from './helper.mjs'
+import { builtSince, drawLayers, readBox, runGradedTask } from './grader.mjs'
+import { CLAIM, HELPER, HELPER_COMMANDS, cogentReady, helperSaid, linkPilot, plotBox, startGateway } from './helper.mjs'
 import { invitationText, startInvite } from './invite.mjs'
-import { joinPlayer, startRecording } from './players.mjs'
+import { blockReader, joinPlayer, startRecording } from './players.mjs'
 import { createPresence, secondsOnServer } from './presence.mjs'
 import { trimRecording } from './recording.mjs'
 import { envNumber, serverConfig, startServer } from './server.mjs'
 import {
-  ARENA, FLAT_CHECK, GROUND_Y, SUITE, SUITES, arenaCommands, checkHello, checkJoin, createStop, helperBody, instructionFor,
+  ARENA, FLAT_CHECK, GROUND_Y, SUITE, SUITES, arenaCommands, checkHello, checkJoin, createStop, helperArenaCommands, helperBody, instructionFor,
   isoSeconds, parseTimeLimits, playerBody, runCheck, runTask, skipped, stopText, withTimeLimits
 } from './tasks.mjs'
 import { jsonText, parseUploads, uploadFiles } from './uploads.mjs'
@@ -34,7 +35,7 @@ const startedAt = Date.now()
 
 // The credential and the upload URLs must reach no log and no file. Every
 // line printed and every file written goes through this.
-const secrets = [env.COGENT_CREDENTIAL]
+const secrets = [env.COGENT_CREDENTIAL, env.EVAL_INFERENCE_KEY]
 let uploads = {}
 let uploadsProblem = null
 try {
@@ -98,6 +99,10 @@ function readConfig () {
     inviteTimeoutSeconds: number('EVAL_INVITE_TIMEOUT_SECONDS', 180),
     gatewayPort: number('EVAL_GATEWAY_PORT', 25681),
     softmaxApi: env.SOFTMAX_API || null,
+    // What a graded task asks a model with. No key: a graded task is an `error`.
+    inference: env.EVAL_INFERENCE_KEY
+      ? { key: env.EVAL_INFERENCE_KEY, url: env.EVAL_INFERENCE_URL || 'https://openrouter.ai/api/v1', model: env.EVAL_GRADER_MODEL || 'anthropic/claude-opus-5.5' }
+      : null,
     workDir: env.EVAL_WORK_DIR || path.join(os.tmpdir(), 'minecraft-api-eval')
   }
   try {
@@ -113,7 +118,7 @@ function readConfig () {
 /** Everything up to the last task. A throw from here is the top-level error: the suite could not run. */
 async function runSuite (config) {
   server = await startServer({ config: config.server, workDir: config.workDir, helper: helperSuite, log, signal: stop.signal })
-  const commands = [...arenaCommands(), FLAT_CHECK]
+  const commands = [...arenaCommands(), ...(helperSuite ? helperArenaCommands() : []), FLAT_CHECK]
   const replies = await server.command(...commands)
   event('arena', { commands: commands.map((command, index) => ({ command, reply: replies[index] })) })
   const refused = commands.findIndex((command, index) =>
@@ -190,6 +195,8 @@ async function runSuite (config) {
   const join = tasks[0]
   // The cogent's body, once `join` has passed: what the later checks read.
   let body = null
+  // What the helper has told the pilot, in order: the cogent's words.
+  const helperLines = []
 
   if (helperSuite) {
     // The pilot gets a helper as a person does: three commands, typed where
@@ -237,7 +244,7 @@ async function runSuite (config) {
 
     // What the helper tells the pilot is the cogent's, but for one line the
     // server says for it when nothing drives it.
-    const said = []
+    const said = helperLines
     lines.on('line', (text) => {
       const words = helperSaid(text)
       if (words !== null && words !== 'resting while disconnected.') said.push(words)
@@ -295,6 +302,10 @@ async function runSuite (config) {
     const said = instructionFor(task, cogent)
     event('task_start', { task: task.id, said })
     log(`task ${task.id}: started`)
+    // A graded task is judged on what changed in the plot while it ran.
+    const blockAt = blockReader(pilot)
+    const before = task.grade ? readBox(blockAt, plotBox()) : null
+    const saidBefore = helperLines.length
     const taskStartedAt = Date.now()
     try {
       pilot.chat(said)
@@ -302,7 +313,26 @@ async function runSuite (config) {
       record(timed({ id: task.id, status: 'error', started_at: isoSeconds(taskStartedAt), ended_at: isoSeconds(Date.now()), detail: `the pilot could not say the task: ${message(error)}` }, taskStartedAt))
       continue
     }
-    record(timed(await runOne(task, () => runCheck(task, body, server.command), taskStartedAt), taskStartedAt))
+    if (!task.grade) {
+      record(timed(await runOne(task, () => runCheck(task, body, server.command), taskStartedAt), taskStartedAt))
+      continue
+    }
+    record(await runGradedTask({
+      task,
+      asked: said,
+      finished: () => helperLines.slice(saidBefore).some((words) => task.finished.test(words)),
+      look: async () => {
+        if (pilotLost) throw new Error(pilotLost)
+        const built = builtSince(before, readBox(blockAt, plotBox()))
+        const drawing = drawLayers(built)
+        event('built', { task: task.id, blocks: built.length, drawing })
+        return { drawing, blocks: built.length }
+      },
+      inference: config.inference,
+      stop,
+      pollMs: config.pollMs,
+      startedAt: taskStartedAt
+    }))
   }
 }
 
