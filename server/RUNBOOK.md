@@ -146,8 +146,14 @@ helper, it also connects to that player's cogent workspace over the Softmax
 relay, as an AIDE 2 app, and offers the cogent that player's helper and no
 other. The cogent then moves the helper with the tools it is offered
 (`mc_goto`, `mc_dig`, `mc_place` and the rest), whether or not the player is
-in the game. Both connections are craftmax's own code (its `Connector` and
-`Aide2Bridge`), fetched at the commit in `versions.env`.
+in the game.
+
+The connection to each cogent is held by the AIDE SDK (`@softmax-universe/aide`,
+the v0.6.0 release of softmax-universe/aide-sdk, pinned by checksum in
+`craftmax-gateway/package-lock.json`): the credential, reconnecting, and the
+chat. The connection to the adapter, and the list of what a helper offers a
+cogent, are craftmax's own code, fetched at the commit in `versions.env`. The
+SDK needs Node.js 24, which `install.sh` installs.
 
 - **Chat.** A player talks to their cogent through their helper, and the
   Pomme client has no connection to Softmax of its own. What the player says

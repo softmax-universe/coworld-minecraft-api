@@ -68,7 +68,7 @@ function fixture() {
   const gateway = new Gateway({
     connector, links, playerKey: KEY, log: () => {},
     bridge: (options) => {
-      const bridge = Object.assign(new EventEmitter(), { ...options, started: false, heard: [], start() { this.started = true; options.connector.on('notification', (e) => this.heard.push(e.message.params.body)); options.connector.start() }, stop() { this.started = false; options.connector.stop() } })
+      const bridge = Object.assign(new EventEmitter(), { ...options, started: false, heard: [], state: 'connecting', cogent() { return this.state }, start() { this.started = true; options.connector.on('notification', (e) => this.heard.push(e.message.params.body)); options.connector.start() }, stop() { this.started = false; options.connector.stop() } })
       bridges.push(bridge)
       return bridge
     },
@@ -114,9 +114,9 @@ test('a credential Softmax refuses is forgotten, and the name stays taken', () =
   connector.appear('h_ada', 'Ada')
   // Until the cogent answers, it is not known to be there.
   assert.deepEqual(gateway.playerStatus('Ada'), { linked: true, helper: true, cogent: 'connecting', undelivered: 0 })
-  bridges[0].present = false
-  assert.equal(gateway.playerStatus('ada').cogent, 'away')
-  Object.assign(bridges[0], { present: true, ready: true })
+  bridges[0].state = 'paused'
+  assert.equal(gateway.playerStatus('ada').cogent, 'paused')
+  bridges[0].state = 'ready'
   assert.equal(gateway.playerStatus('Ada').cogent, 'ready')
   // What she said to her helper and the cogent did not take is counted.
   bridges[0].emit('status', { state: 'chat-not-delivered', code: 'inference_unavailable' })

@@ -3,7 +3,7 @@
 # Build from the repo root:  docker compose -f local/compose.yaml up --build
 FROM amazoncorretto:25
 
-RUN dnf install -y tar gzip nodejs22 nodejs22-npm && dnf clean all
+RUN dnf install -y tar gzip nodejs24 nodejs24-npm && dnf clean all
 
 COPY server /src/server
 RUN /src/server/fetch.sh /opt/minecraft-api \

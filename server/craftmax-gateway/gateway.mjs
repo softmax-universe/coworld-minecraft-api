@@ -7,10 +7,11 @@
 // player's cogent workspace over the Softmax relay, as an AIDE 2 app, and
 // offers the cogent the player's own helper and no other.
 //
-// Both connections are softmax-universe/craftmax's own code: its Connector
-// for the adapter and its Aide2Bridge for the relay. What this file adds is
-// one bridge per player, each seeing only that player's helpers, and the
-// HTTP endpoint a player's game client links through.
+// The connection to the adapter is softmax-universe/craftmax's Connector. The
+// connection to each cogent is the AIDE SDK's client (@softmax-universe/aide),
+// set up in cogent.mjs. What this file adds is one such connection per
+// player, each seeing only that player's helpers, and the HTTP endpoint a
+// player's game client links through.
 //
 // The player and their cogent also talk through here. What the player says to
 // their helper in game chat (its name first, or a whisper to it) reaches the
@@ -29,6 +30,7 @@ import { createServer } from 'node:http'
 import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
+import { CogentLink } from './cogent.mjs'
 
 const PLAYER_NAME = /^[A-Za-z0-9_]{3,16}$/
 const WORKSPACE_ID = /^[A-Za-z0-9_-]{1,128}$/
@@ -159,8 +161,8 @@ class OwnerView extends EventEmitter {
 /** The adapter connection, and a bridge for each linked player with a helper. */
 export class Gateway {
   /**
-   * `connector` is upstream's Connector on the adapter; `bridge` makes an
-   * upstream Aide2Bridge from `{ connector, workspace, token, chatBody,
+   * `connector` is upstream's Connector on the adapter; `bridge` makes a
+   * CogentLink (cogent.mjs) from `{ connector, workspace, token, chatBody,
    * chatOwner }`.
    */
   constructor({ connector, bridge, links, playerKey, classOf = () => 'minor', log = console.log }) {
@@ -291,21 +293,20 @@ export class Gateway {
    * they are linked and have a helper, and, once the helper is connected to
    * their workspace, whether their cogent is there.
    *
-   * `cogent` is `ready` when the cogent has the helper, `away` when Softmax
-   * says the cogent is not there (asleep, paused or stopped: it does not say
-   * which), and `connecting` in between. What the player says to the helper
-   * reaches the cogent only while it is `ready`. `undelivered` counts what
-   * was sent and refused since the connection began, with the last refusal's
-   * code.
+   * `cogent` is how the AIDE SDK has the cogent: `ready` when it has the
+   * helper, `starting`, `paused` or `gone` as Softmax says of the workspace,
+   * `away` when the cogent is not connected to Softmax, and otherwise
+   * `connecting`. `undelivered` counts what the player said that the cogent
+   * did not take, or took and failed on, since the connection began, with
+   * the last one's code.
    */
   playerStatus(player) {
     const status = { linked: Boolean(this.links.get(player)?.token), helper: this.#helper(ownerId(this.playerKey, player)) !== null }
     const running = this.bridges.get(player.toLowerCase())
     if (!running) return status
-    const { bridge } = running
     return {
       ...status,
-      cogent: bridge.ready ? 'ready' : bridge.present === false ? 'away' : 'connecting',
+      cogent: running.bridge.cogent(),
       undelivered: running.undelivered,
       ...(running.undeliveredCode ? { undelivered_code: running.undeliveredCode } : {}),
     }
@@ -391,7 +392,12 @@ async function main() {
   const adapterDir = env('CRAFTMAX_ADAPTER_DIR', path.join(here, '..', 'plugins', 'CraftmaxAdapter'))
   const api = env('SOFTMAX_API', 'https://softmax.com/api/observatory')
   const { Connector } = await import(pathToFileURL(path.join(upstream, 'connector', 'index.mjs')))
-  const { Aide2Bridge } = await import(pathToFileURL(path.join(upstream, 'connector', 'aide2.mjs')))
+  // The connection to each cogent is the AIDE SDK's. From craftmax's own
+  // relay code only the list of what a helper offers is used.
+  const { registration, aideName } = await import(pathToFileURL(path.join(upstream, 'connector', 'aide2.mjs')))
+  const { opNames, validateParams } = await import(pathToFileURL(path.join(upstream, 'driver', 'src', 'schema.mjs')))
+  const sdk = await import('@softmax-universe/aide')
+  const craftmax = { registration, aideName, opNames, validateParams }
 
   let gateway
   const connector = new Connector({
@@ -412,14 +418,8 @@ async function main() {
     classOf: (player) => {
       try { return classIn(readFileSync(path.join(adapterDir, 'classes.yml'), 'utf8'), player) } catch { return 'minor' }
     },
-    bridge: ({ connector, workspace, token, chatBody, chatOwner }) => {
-      // Aide2Bridge only builds addresses for an API at the root of its host,
-      // and Softmax's is under a path. It is given a placeholder and then the
-      // real address, built the way aide-sdk builds it.
-      const bridge = new Aide2Bridge({ connector, platformURL: 'https://softmax.com', workspaceId: workspace, token, chatBody, chatOwner })
-      bridge.url = relayUrl(api, workspace)
-      return bridge
-    },
+    bridge: ({ connector, workspace, token, chatBody, chatOwner }) =>
+      new CogentLink({ sdk, craftmax, connector, url: relayUrl(api, workspace), token, chatBody, chatOwner }),
   })
   gateway.start()
 

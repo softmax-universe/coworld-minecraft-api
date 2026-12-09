@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install the CraftMax gateway (craftmax-gateway/gateway.mjs) into a server
-# directory, beside what fetch.sh put there. Needs Node.js 22 and npm. Used by
+# directory, beside what fetch.sh put there. Needs Node.js 24 and npm. Used by
 # install.sh on the EC2 box and by local/Dockerfile. The eval image does not
 # run the gateway and does not call this.
 #
@@ -15,7 +15,8 @@ source "$here/versions.env"
 curl() { command curl --retry 3 --max-time 600 "$@"; }
 
 # This repo's program, the parts of softmax-universe/craftmax it runs, and its
-# two npm packages. links.json, which the gateway writes, stays.
+# npm packages: the two craftmax needs, and the AIDE SDK, which package-lock.json
+# pins to a release of softmax-universe/aide-sdk by checksum. links.json, which the gateway writes, stays.
 gateway_dir="$server_dir/craftmax-gateway"
 source_tar="$(mktemp)"
 curl -fsSL -o "$source_tar" "$CRAFTMAX_SOURCE_URL"
@@ -27,7 +28,7 @@ tar -xzf "$source_tar" -C "$gateway_dir/upstream" --strip-components=1 \
   "$source_root/connector" "$source_root/driver/src" "$source_root/minds" "$source_root/sdk/js" \
   "$source_root/spec" "$source_root/LICENSE"
 rm -f "$source_tar"
-cp "$here/craftmax-gateway/gateway.mjs" "$here/craftmax-gateway/package.json" "$here/craftmax-gateway/package-lock.json" "$gateway_dir/"
+cp "$here/craftmax-gateway/gateway.mjs" "$here/craftmax-gateway/cogent.mjs" "$here/craftmax-gateway/package.json" "$here/craftmax-gateway/package-lock.json" "$gateway_dir/"
 (cd "$gateway_dir" && npm ci --omit=dev --no-audit --no-fund)
 # The connector imports craftmax's own JavaScript SDK by package name. In its
 # repo that is a link to sdk/js, which carries a copy of the wire contract

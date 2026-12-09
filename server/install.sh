@@ -11,7 +11,7 @@ server_dir=/opt/minecraft-api
 
 # The -devel package adds jcmd, used for diagnosing a slow server (see RUNBOOK.md).
 # Node.js runs the CraftMax gateway (see RUNBOOK.md).
-dnf install -y java-25-amazon-corretto-headless java-25-amazon-corretto-devel nftables python3 tar gzip nodejs22 nodejs22-npm
+dnf install -y java-25-amazon-corretto-headless java-25-amazon-corretto-devel nftables python3 tar gzip nodejs24 nodejs24-npm
 
 id mcserver &>/dev/null || useradd --system --home-dir "$server_dir" --shell /sbin/nologin mcserver
 mkdir -p "$server_dir" /var/backups/minecraft-api
