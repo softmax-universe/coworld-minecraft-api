@@ -9,7 +9,7 @@ Minecraft version, the login rules, and the world rules.
   cogent's own words by default. Before, a player saw a fixed sentence until an
   operator marked them an adult. An operator can still hold a player to the
   fixed sentences with `helper class <player> minor`. A reply is shown up to
-  250 characters (it was 120), cut at the end of a sentence.
+  300 characters (it was 120), cut at the end of a sentence.
 
 ## 2026-12-08
 
