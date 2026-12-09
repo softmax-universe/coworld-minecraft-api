@@ -167,11 +167,11 @@ in the game. Both connections are craftmax's own code (its `Connector` and
 - **Linking.** A player's Pomme client first asks what the gateway has for
   them (`POST /v1/link/status` with `{"player": "<name>"}`, no credential).
   If they have a helper and the gateway holds no credential for them, the
-  client has the player approve a second Softmax sign-in in their browser,
+  client has the player approve a Softmax sign-in in their browser,
   which makes a new credential, and sends that one: `PUT /v1/link` to port
   25681 with `Authorization: Bearer ...` (an OAuth bearer token) and the
-  player's name. The gateway is never given the client's own credential. It
-  asks Softmax whose credential it is and which workspace is theirs
+  player's name. The client keeps nothing and has no credential of its own. The
+  gateway asks Softmax whose credential it is and which workspace is theirs
   (`/whoami`, `/v2/hermes`) before it keeps anything. `DELETE /v1/link` with
   the same header removes that account's link.
 - **Who may link a name.** The first Softmax account to link a player name
