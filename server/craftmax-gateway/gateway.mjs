@@ -55,13 +55,13 @@ export function ownerId(playerKey, name) {
 }
 
 /**
- * The class the adapter has on record for a player: `adult` when an operator
- * has said so, and otherwise `minor`. `classes` is the text of its
- * `classes.yml`, which maps a player's UUID to their class.
+ * The class a player's text is filtered as: `minor` when an operator has said
+ * so in the adapter's record, and otherwise `adult`. `classes` is the text of
+ * its `classes.yml`, which maps a player's UUID to their class.
  */
 export function classIn(classes, name) {
-  const line = new RegExp(`^['"]?${offlineUuid(name)}['"]?:\\s*['"]?adult['"]?\\s*$`, 'm')
-  return line.test(classes) ? 'adult' : 'minor'
+  const line = new RegExp(`^['"]?${offlineUuid(name)}['"]?:\\s*['"]?minor['"]?\\s*$`, 'm')
+  return line.test(classes) ? 'minor' : 'adult'
 }
 
 /** `wss://<api>/v2/workspaces/<id>/aide/2/frontend`, as aide-sdk builds it. */
@@ -165,7 +165,7 @@ export class Gateway {
    * CogentLink (cogent.mjs) from `{ connector, workspace, token, chatBody,
    * chatOwner }`.
    */
-  constructor({ connector, bridge, links, playerKey, classOf = () => 'minor', log = console.log }) {
+  constructor({ connector, bridge, links, playerKey, classOf = () => 'adult', log = console.log }) {
     Object.assign(this, { connector, makeBridge: bridge, links, playerKey, classOf, log })
     // Says `change` whenever what playerStatus() answers may have changed.
     this.changes = new EventEmitter().setMaxListeners(0)
@@ -264,17 +264,20 @@ export class Gateway {
     running.bridge.stop()
     this.log(`${player}: disconnected from their workspace`)
   }
-  /** `adult` or `minor`, for the linked player with this owner id. Anyone else is a minor. */
+  /**
+   * `adult` or `minor`, for the linked player with this owner id: `minor` only
+   * when the record says so. An owner with no link is a minor.
+   */
   playerClass(owner) {
     const link = this.links.all().find((link) => ownerId(this.playerKey, link.player) === owner)
-    return link && this.classOf(link.player) === 'adult' ? 'adult' : 'minor'
+    return link && this.classOf(link.player) !== 'minor' ? 'adult' : 'minor'
   }
   /**
    * What upstream's Connector asks before it lets text through to a player
    * (`textSafety.context`): whose helper this is and which rules apply. Free
-   * text is for a player an operator has marked an adult (`helper class <name>
-   * adult`); the filter holds anyone else to its few fixed sentences, whatever
-   * `mode` says here. The class is read from the adapter's own record each
+   * text is for every linked player except one an operator has marked a minor
+   * (`helper class <name> minor`); the filter holds a minor to its few fixed
+   * sentences, whatever `mode` says here. The class is read from the adapter's own record each
    * time, so a change takes effect at once.
    */
   textContext(body) {
@@ -440,7 +443,7 @@ async function main() {
     links,
     playerKey: readFileSync(path.join(adapterDir, 'player-key')),
     classOf: (player) => {
-      try { return classIn(readFileSync(path.join(adapterDir, 'classes.yml'), 'utf8'), player) } catch { return 'minor' }
+      try { return classIn(readFileSync(path.join(adapterDir, 'classes.yml'), 'utf8'), player) } catch { return 'adult' }
     },
     bridge: ({ connector, workspace, token, chatBody, chatOwner }) =>
       new CogentLink({ sdk, craftmax, connector, url: relayUrl(api, workspace), token, chatBody, chatOwner }),

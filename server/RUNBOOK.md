@@ -161,14 +161,16 @@ SDK needs Node.js 24, which `install.sh` installs.
   `/w Pip ...`) reaches their cogent as chat. What the cogent says back is
   whispered to that player by the helper; nobody else sees it, and it is
   dropped if the player is not in the game.
-- **A cogent's own words reach only a player marked an adult.** Every reply
-  goes through craftmax's text filter. For a player the adapter has as a minor,
-  which is everyone until an operator says otherwise, the filter replaces the
-  reply with one of a few fixed sentences (`I can help with Minecraft jobs
-  inside your claim.`). To let a player's cogent speak freely to them, while
-  they are online: `sudo mc-rcon "helper class <player> adult"`. It takes
-  effect at once and is kept in `plugins/CraftmaxAdapter/classes.yml`. Replies
-  are still checked against the filter's blocklist. The filter's ledger of
+- **A cogent's own words reach every player, unless an operator marks the
+  player a minor.** Every reply goes through craftmax's text filter, which
+  checks it against a blocklist. For a player marked a minor the filter instead
+  replaces the reply with one of a few fixed sentences (`I can help with
+  Minecraft jobs inside your claim.`). To mark one, while they are online:
+  `sudo mc-rcon "helper class <player> minor"`; `adult` undoes it. It takes
+  effect at once and is kept in `plugins/CraftmaxAdapter/classes.yml`. The
+  adapter still cuts a reply to 120 characters for anyone it has not been told
+  is an adult, and to 300 for an adult (`reply-chars` in
+  `plugins/CraftmaxAdapter/moderation.yml`, read at start). The filter's ledger of
   refused text (hashes only) is `craftmax-gateway/text-ledger/`.
 - **Linking.** A player's Pomme client first asks what the gateway has for
   them (`POST /v1/link/status` with `{"player": "<name>"}`, no credential).
