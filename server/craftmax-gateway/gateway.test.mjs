@@ -93,9 +93,12 @@ test('a credential Softmax refuses is forgotten, and the name stays taken', () =
   const { connector, links, bridges, gateway } = fixture()
   links.put({ player: 'Ada', account: 'ada@x', workspace: 'ws_a', token: 't1' })
   connector.appear('h_ada', 'Ada')
+  assert.deepEqual(gateway.playerStatus('Ada'), { linked: true, helper: true })
   bridges[0].emit('status', { state: 'refused' })
   assert.equal(bridges[0].started, false)
   assert.equal(links.get('Ada').token, null)
+  // The client sees it is to link again.
+  assert.deepEqual(gateway.playerStatus('Ada'), { linked: false, helper: true })
   gateway.reconcile()
   assert.equal(bridges.length, 1)
 })
@@ -113,11 +116,18 @@ test('linking takes a bearer token that Softmax vouches for', async (t) => {
     const response = await fetch(`http://127.0.0.1:${server.address().port}/v1/link`, { method, headers: token ? { authorization: `Bearer ${token}` } : {}, body: body && JSON.stringify(body) })
     return [response.status, await response.json()]
   }
+  const status = async (player) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/v1/link/status`, { method: 'POST', body: JSON.stringify({ player }) })
+    return [response.status, await response.json()]
+  }
+  assert.deepEqual(await status('Ada'), [200, { linked: false, helper: false }])
+  assert.deepEqual(await status('not a name'), [400, { error: 'invalid_request' }])
   assert.deepEqual(await call('PUT', null, { player: 'Ada' }), [401, { error: 'invalid_token' }])
   assert.deepEqual(await call('PUT', 'bad', { player: 'Ada' }), [401, { error: 'invalid_token' }])
   assert.deepEqual(await call('PUT', 'good', { player: 'no spaces' }), [400, { error: 'invalid_request' }])
   assert.deepEqual(await call('PUT', 'good', { player: 'Ada' }), [200, { linked: true, player: 'Ada', workspace: 'ws_a', helper: false }])
   assert.deepEqual(await call('PUT', 'other', { player: 'Ada' }), [409, { error: 'player_linked' }])
+  assert.deepEqual(await status('Ada'), [200, { linked: true, helper: false }])
   assert.deepEqual(await call('DELETE', 'good'), [200, { linked: false }])
   assert.equal(links.all().length, 0)
 })

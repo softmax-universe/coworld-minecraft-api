@@ -149,10 +149,14 @@ other. The cogent then moves the helper with the tools it is offered
 in the game. Both connections are craftmax's own code (its `Connector` and
 `Aide2Bridge`), fetched at the commit in `versions.env`.
 
-- **Linking.** A player's Pomme client sends `PUT /v1/link` to port 25681 with
-  the player's Softmax credential as an OAuth bearer token
-  (`Authorization: Bearer ...`) and `{"player": "<their player name>"}`. The
-  gateway asks Softmax whose credential it is and which workspace is theirs
+- **Linking.** A player's Pomme client first asks what the gateway has for
+  them (`POST /v1/link/status` with `{"player": "<name>"}`, no credential).
+  If they have a helper and the gateway holds no credential for them, the
+  client has the player approve a second Softmax sign-in in their browser,
+  which makes a new credential, and sends that one: `PUT /v1/link` to port
+  25681 with `Authorization: Bearer ...` (an OAuth bearer token) and the
+  player's name. The gateway is never given the client's own credential. It
+  asks Softmax whose credential it is and which workspace is theirs
   (`/whoami`, `/v2/hermes`) before it keeps anything. `DELETE /v1/link` with
   the same header removes that account's link.
 - **Who may link a name.** The first Softmax account to link a player name
@@ -161,11 +165,13 @@ in the game. Both connections are craftmax's own code (its `Connector` and
   this is the same first-come rule as the names themselves. To free a name,
   stop the service, delete its entry from `links.json`, and start it.
 - **What it stores.** `/opt/minecraft-api/craftmax-gateway/links.json`, mode
-  600: each linked player's name, Softmax account, workspace and credential.
-  These are players' Softmax sign-ins, so treat the file like a password
-  file. It is not in the backup: a player's client links again each time they
-  join. A credential that Softmax refuses is dropped, and the helper is
-  disconnected from the workspace until the player next joins.
+  600: each linked player's name, Softmax account, workspace and the
+  credential made for the gateway. Softmax has no credential for one
+  workspace only, so each is good for that player's whole account, for a
+  year, until the player revokes it at softmax.com: treat the file like a
+  password file. It is not in the backup. A credential that Softmax refuses
+  is dropped and the helper is disconnected from the workspace; the player's
+  client has them approve a new one the next time they join.
 - **The linking port** (25681) is plain HTTP and the firewall keeps it to the
   tailnet, which encrypts it. Do not open it in the EC2 security group.
 - **Check:** `curl -s localhost:25681/healthz` shows `adapter_connected`, the

@@ -12,9 +12,11 @@
 // one bridge per player, each seeing only that player's helpers, and the
 // HTTP endpoint a player's game client links through.
 //
-// Linking: the client sends `PUT /v1/link` with the player's Softmax
-// credential as an OAuth bearer token (RFC 6750) and the player's name. The
-// credential is checked with Softmax before anything is kept. See RUNBOOK.md.
+// Linking: the client sends `PUT /v1/link` with a Softmax credential as an
+// OAuth bearer token (RFC 6750) and the player's name. The credential is one
+// the client had made for this gateway, which the player approved in their
+// browser; it is not the client's own. It is checked with Softmax before
+// anything is kept. See RUNBOOK.md.
 
 import { EventEmitter } from 'node:events'
 import { createHash, createHmac } from 'node:crypto'
@@ -227,6 +229,10 @@ export class Gateway {
     running.bridge.stop()
     this.log(`${player}: disconnected from their workspace`)
   }
+  /** What a client needs to know before it links: no credential is asked for. */
+  playerStatus(player) {
+    return { linked: Boolean(this.links.get(player)?.token), helper: this.#hasHelper(ownerId(this.playerKey, player)) }
+  }
   status() {
     return { adapter_connected: this.connector.health().some((server) => server.ready), helpers: this.owners.size, links: this.links.all().length, connected: this.bridges.size }
   }
@@ -271,6 +277,11 @@ export function httpServer({ gateway, links, account }) {
     try {
       const route = new URL(request.url, 'http://gateway').pathname
       if (request.method === 'GET' && route === '/healthz') return send(response, 200, gateway.status())
+      if (request.method === 'POST' && route === '/v1/link/status') {
+        const { player } = await read(request)
+        if (typeof player !== 'string' || !PLAYER_NAME.test(player)) throw refusal('invalid_request')
+        return send(response, 200, gateway.playerStatus(player))
+      }
       if (route !== '/v1/link' || !['PUT', 'DELETE'].includes(request.method)) return send(response, 404, { error: 'not_found' })
       const bearer = /^Bearer ([^\s]+)$/.exec(request.headers.authorization ?? '')
       if (!bearer) return send(response, 401, { error: 'invalid_token' }, { 'www-authenticate': 'Bearer' })
