@@ -13,7 +13,8 @@
 //
 // The viewer plays a recording from its first packet and cannot skip ahead.
 // So the eval marks in the recording where each task starts, and writes one
-// more recording per task that reaches that mark without waiting.
+// replay per task: the world as it stood when the task was given, sent at
+// once, then that task's packets, and nothing of the tasks after it.
 
 // A packet's line: `S play:<name> +<ms since the line before> <json>`.
 const PACKET = /^([SC]) ([^ :]+):([^ :]+) \+(\d+)(?= |$)/
@@ -89,25 +90,51 @@ export function trimRecording (text, { maxGapMs = 1500 } = {}) {
  */
 export const taskMark = (taskId) => `# task ${taskId}`
 
-/** The name of the recording that starts at a task. */
-export const taskRecordingName = (taskId) => `pilot.${taskId}.packets.txt`
+/** The name the platform gives a task's replay in EVAL_UPLOADS. */
+export const taskReplayName = (taskId) => `${taskId}.replay`
+
+const isTaskMark = (line) => line.startsWith('# task ')
 
 /**
- * The same recording, with every packet before a task's mark waiting +0.
- * The viewer waits a packet's time after it sends that packet, so it sends
- * the world and all that happened before the task at once, and plays the
- * task and what follows as the recording has them. Null when the recording
- * has no mark for the task.
+ * One task's replay, from the whole recording: a .packets.txt text that
+ * opens at the task and ends with it.
+ *
+ * - Every packet before the task's mark waits +0. The viewer waits a
+ *   packet's time after it sends that packet, so it sends the world and all
+ *   that happened before the task at once.
+ * - The task's own packets are as the recording has them.
+ * - The task ends where the next task's mark is, or where the recording
+ *   ends. The packets of the `tailMs` after that are kept, so that the last
+ *   thing done is seen; the rest are left out.
+ *
+ * Null when the recording has no mark for the task: it never started.
  */
-export function recordingFromTask (text, taskId) {
+export function taskReplay (text, taskId, { tailMs = 3000 } = {}) {
   const lines = text.split('\n')
   const mark = lines.indexOf(taskMark(taskId))
   if (mark < 0) return null
+  const kept = lines.slice(0, mark + 1)
   for (let index = 1; index < mark; index++) {
-    const match = PACKET.exec(lines[index])
+    const match = PACKET.exec(kept[index])
     if (!match || match[4] === '0') continue
     const [head, side, state, name] = match
-    lines[index] = `${side} ${state}:${name} +0${lines[index].slice(head.length)}`
+    kept[index] = `${side} ${state}:${name} +0${kept[index].slice(head.length)}`
   }
-  return lines.join('\n')
+  // Since the task ended: null while it runs, then the time played.
+  let after = null
+  for (const line of lines.slice(mark + 1)) {
+    if (isTaskMark(line)) {
+      after ??= 0
+      continue
+    }
+    if (after !== null) {
+      const match = PACKET.exec(line)
+      if (match) after += Number(match[4])
+      if (after > tailMs) break
+    }
+    kept.push(line)
+  }
+  // A file's last line ends.
+  if (kept.at(-1) !== '') kept.push('')
+  return kept.join('\n')
 }

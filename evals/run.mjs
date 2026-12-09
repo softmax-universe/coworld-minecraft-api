@@ -19,7 +19,7 @@ import { CLAIM, HELPER, HELPER_COMMANDS, cogentReady, helperSaid, linkPilot, plo
 import { invitationText, startInvite } from './invite.mjs'
 import { blockReader, joinPlayer, startRecording } from './players.mjs'
 import { createPresence, secondsOnServer } from './presence.mjs'
-import { recordingFromTask, taskMark, taskRecordingName, trimRecording } from './recording.mjs'
+import { taskMark, taskReplay, taskReplayName, trimRecording } from './recording.mjs'
 import { envNumber, serverConfig, startServer } from './server.mjs'
 import {
   ARENA, FLAT_CHECK, GROUND_Y, SUITE, SUITES, arenaCommands, checkHello, checkJoin, createStop, helperArenaCommands, helperBody, instructionFor,
@@ -415,14 +415,19 @@ async function main () {
     ended_at: new Date().toISOString(),
     events
   }, 1))
-  // The viewer cannot skip ahead, so each task after the first has a
-  // recording that starts at it. The last task's goes first: it is the one
-  // most watched, and each is as large as the whole recording. They go after
-  // events.json, so they never use up its time.
-  for (const task of tasks.slice(1).reverse()) {
-    const fromTask = shortened === null ? null : recordingFromTask(shortened, task.id)
-    // A task that never started has no such recording.
-    if (fromTask !== null) write(taskRecordingName(task.id), () => fromTask)
+  // One replay per task that started, under the name the platform gives it
+  // (`<task-id>.replay`): it opens at the task and ends with it. An older
+  // platform gives no such name, and uploadFiles then leaves the file out.
+  // The last task's goes first: it is the one most watched, and each holds
+  // the whole world. They go after events.json, so they never use up its time.
+  for (const task of tasks.toReversed()) {
+    let replay = null
+    try {
+      replay = shortened === null ? null : taskReplay(shortened, task.id)
+    } catch (error) {
+      log(`the replay of ${task.id} was not made: ${message(error)}`)
+    }
+    if (replay !== null) write(taskReplayName(task.id), () => replay)
   }
   write('results.json', () => jsonText(results, 2))
 

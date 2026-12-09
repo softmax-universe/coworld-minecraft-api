@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>minecraft-api replay</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #111; color: #ddd; font: 14px/1.4 system-ui, sans-serif; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+  #problem { padding: 2em; }
+</style>
+</head>
+<body>
+<script>
+// The static replay viewer of the minecraft-api Coworld (the contract is
+// STATIC_REPLAY_VIEWERS.md in the coworld package). A replay here is a
+// .packets.txt recording of the eval's pilot, and minecraft-web-client plays
+// one back as Minecraft. This page does not hold that client: it frames the
+// public one at mcraft.fun, which fetches the replay from the address given.
+const VIEWER = 'https://mcraft.fun/'
+
+const post = (message) => {
+  if (window.parent !== window) window.parent.postMessage({ src: 'coworld-replay', ...message }, '*')
+}
+const fail = (text) => {
+  const problem = document.createElement('p')
+  problem.id = 'problem'
+  problem.textContent = text
+  document.body.replaceChildren(problem)
+  post({ type: 'error', message: text })
+}
+
+post({ type: 'loading' })
+const replay = new URLSearchParams(location.hash.slice(1)).get('replay') ??
+  new URLSearchParams(location.search).get('replay')
+if (!replay) {
+  fail('No replay to show: this page was opened without a replay address.')
+} else {
+  // The platform serves a bundle under a policy that names what it may frame.
+  // A frame it blocks shows nothing, so say so instead of staying blank.
+  let blocked = false
+  document.addEventListener('securitypolicyviolation', (violation) => {
+    if (violation.effectiveDirective !== 'frame-src') return
+    blocked = true
+    fail(`This page may not show ${VIEWER}, which plays the replay: the content security policy it was served under blocks it (frame-src).`)
+  })
+  const frame = document.createElement('iframe')
+  frame.title = 'minecraft-web-client playing the replay'
+  frame.allow = 'fullscreen; autoplay'
+  // minecraft-web-client's own loading screen shows from here on.
+  frame.addEventListener('load', () => { if (!blocked) post({ type: 'ready' }) })
+  // An address relative to this page (a local run) is made whole first.
+  frame.src = `${VIEWER}?replayFileUrl=${encodeURIComponent(new URL(replay, location.href).href)}`
+  document.body.append(frame)
+}
+</script>
+</body>
+</html>

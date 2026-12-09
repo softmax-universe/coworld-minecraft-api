@@ -2,20 +2,22 @@
 import assert from 'node:assert/strict'
 import { builtSince, drawLayers, grade, parseGrade, readBox, runGradedTask } from '../grader.mjs'
 import { HELPER, HELPER_COMMANDS, claimHolds, helperSaid } from '../helper.mjs'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { invitationText, startInvite } from '../invite.mjs'
 import { loginStep } from '../players.mjs'
 import { createPresence, secondsOnServer } from '../presence.mjs'
-import { recordingFromTask, taskMark, taskRecordingName, trimRecording } from '../recording.mjs'
+import { taskMark, taskReplay, taskReplayName, trimRecording } from '../recording.mjs'
 import { envNumber, serverConfig, setProperties } from '../server.mjs'
 import {
   ARENA, TASKS, helperArenaCommands, arenaCommands, checkJoin, createStop, instructionFor, parseItemCount, parsePlayerList, parsePosition,
-  HELPER_TASKS, SUITES, checkHello, helperBody, parseTimeLimits, playerBody, runCheck, runTask, sayLimit, skipped, withTimeLimits
+  HELPER_TASKS, SUITE, SUITES, checkHello, helperBody, parseTimeLimits, playerBody, runCheck, runTask, sayLimit, skipped, withTimeLimits
 } from '../tasks.mjs'
 import { jsonText, parseUploads, putFile, uploadFiles } from '../uploads.mjs'
 import { sleep } from '../wait.mjs'
@@ -477,39 +479,72 @@ test('a shortened recording is still one that minecraft-web-client\'s reader tak
   assert.deepEqual(read.packets[2].params, JSON.parse(place(1, -5.5)))
 })
 
-test('a recording that starts at a task: nothing before the task\'s mark waits', () => {
+test('a task\'s replay opens at the task and ends with it', () => {
   const { parseReplayContents } = createRequire(import.meta.url)('mcraft-fun-mineflayer/build/packetsLogger.js')
   const recorded = [
     HEADER, 'S play:login +0 {"entityId":1}', 'S play:map_chunk +40 {"x":0}', taskMark('join'), 'S play:player_chat +900 {"a":"hello +5 "}',
-    'S play:block_change +2000 {"type":1}', taskMark('build-house'), 'S play:player_chat +30 {"a":"build"}', 'S play:block_change +700 {"type":2}', ''
+    'S play:block_change +2000 {"type":1}', taskMark('build-house'), 'S play:player_chat +30 {"a":"build"}', 'S play:block_change +700 {"type":2}',
+    taskMark('last'), 'S play:player_chat +1000 {"a":"next"}', 'S play:block_change +1500 {"type":3}', 'S play:block_change +1500 {"type":4}', ''
   ].join('\n')
   // The marks stay where they were when the recording is shortened, and the viewer's reader skips them.
   const shortened = trimRecording(recorded)
-  assert.deepEqual(shortened.split('\n').filter((line) => line.startsWith('#')), ['# task join', '# task build-house'])
-  assert.deepEqual(parseReplayContents(shortened).packets.map((packet) => packet.diff), [0, 40, 900, 1500, 30, 700])
+  assert.deepEqual(shortened.split('\n').filter((line) => line.startsWith('#')), ['# task join', '# task build-house', '# task last'])
+  assert.deepEqual(parseReplayContents(shortened).packets.map((packet) => packet.diff), [0, 40, 900, 1500, 30, 700, 1000, 1500, 1500])
 
-  const fromHouse = recordingFromTask(shortened, 'build-house')
-  assert.deepEqual(fromHouse.split('\n'), [
+  // Before the task nothing waits; the task is as recorded; three seconds of what follows, and no more.
+  const house = taskReplay(shortened, 'build-house')
+  assert.deepEqual(house.split('\n'), [
     HEADER, 'S play:login +0 {"entityId":1}', 'S play:map_chunk +0 {"x":0}', '# task join', 'S play:player_chat +0 {"a":"hello +5 "}',
-    'S play:block_change +0 {"type":1}', '# task build-house', 'S play:player_chat +30 {"a":"build"}', 'S play:block_change +700 {"type":2}', ''
+    'S play:block_change +0 {"type":1}', '# task build-house', 'S play:player_chat +30 {"a":"build"}', 'S play:block_change +700 {"type":2}',
+    'S play:player_chat +1000 {"a":"next"}', 'S play:block_change +1500 {"type":3}', ''
   ])
-  // The same packets in the same order, and only the waits before the task differ.
-  const read = parseReplayContents(fromHouse)
+  // It is a recording the viewer's reader takes, with the packets in the recording's order.
+  const read = parseReplayContents(house)
   assert.deepEqual(read.header, JSON.parse(HEADER))
-  assert.deepEqual(read.packets.map((packet) => [packet.name, packet.params]), parseReplayContents(shortened).packets.map((packet) => [packet.name, packet.params]))
-  assert.deepEqual(read.packets.map((packet) => packet.diff), [0, 0, 0, 0, 30, 700])
-  assert.deepEqual(parseReplayContents(recordingFromTask(shortened, 'join')).packets.map((packet) => packet.diff), [0, 0, 900, 1500, 30, 700])
-  // A task that never started has no mark, and so no recording.
-  assert.equal(recordingFromTask(shortened, 'gather-logs'), null)
-  assert.equal(recordingFromTask('', 'join'), null)
+  assert.deepEqual(read.packets.map((packet) => [packet.name, packet.params]), parseReplayContents(shortened).packets.slice(0, 8).map((packet) => [packet.name, packet.params]))
+  assert.deepEqual(read.packets.map((packet) => packet.diff), [0, 0, 0, 0, 30, 700, 1000, 1500])
+
+  // The first task has one too, and it stops after the task as the others do.
+  assert.deepEqual(parseReplayContents(taskReplay(shortened, 'join')).packets.map((packet) => packet.diff), [0, 0, 900, 1500, 30, 700, 1000])
+  assert.deepEqual(parseReplayContents(taskReplay(shortened, 'join', { tailMs: 0 })).packets.map((packet) => packet.diff), [0, 0, 900, 1500])
+  // The last task's runs to the end of the recording.
+  assert.deepEqual(parseReplayContents(taskReplay(shortened, 'last')).packets.map((packet) => packet.diff), [0, 0, 0, 0, 0, 0, 1000, 1500, 1500])
+  assert.ok(taskReplay(shortened.trimEnd(), 'last').endsWith('{"type":4}\n'))
+  // A task that never started has no mark, and so no replay.
+  assert.equal(taskReplay(shortened, 'gather-logs'), null)
+  assert.equal(taskReplay('', 'join'), null)
 })
 
-test('the manifest lists a recording for every task after a suite\'s first', () => {
-  const manifest = JSON.parse(readFileSync(new URL('../../coworld/coworld_manifest_template.json', import.meta.url), 'utf8'))
-  assert.equal(taskRecordingName('build-house'), 'pilot.build-house.packets.txt')
-  for (const suite of Object.values(SUITES)) {
-    for (const task of suite.slice(1)) assert.ok(manifest.cogent_eval.files.includes(taskRecordingName(task.id)), `${taskRecordingName(task.id)} is in cogent_eval.files`)
+const MANIFEST_URL = new URL('../../coworld/coworld_manifest_template.json', import.meta.url)
+
+test('the manifest\'s suites are the image\'s, in order, with the default first', () => {
+  const { cogent_eval: declared } = JSON.parse(readFileSync(MANIFEST_URL, 'utf8'))
+  const offered = Object.entries(SUITES).map(([name, tasks]) => [name, tasks.map((task) => task.id)])
+  assert.deepEqual(Object.entries(declared.suites), offered)
+  // The first suite is the default: the one that runs when EVAL_SUITE is unset.
+  assert.equal(Object.keys(declared.suites)[0], SUITE)
+  for (const [, ids] of offered) {
+    assert.equal(new Set(ids).size, ids.length)
+    // A task's ID is part of a file name the platform makes.
+    for (const id of ids) assert.match(id, /^[A-Za-z0-9_-]{1,64}$/)
   }
+  assert.equal(taskReplayName('build-house'), 'build-house.replay')
+  // The platform adds each task's replay to EVAL_UPLOADS itself.
+  assert.deepEqual(declared.files, ['results.json', 'pilot.packets.txt', 'events.json'])
+})
+
+test('the manifest names a replay viewer bundle, and its build hook makes one', () => {
+  const { cogent_eval: declared } = JSON.parse(readFileSync(MANIFEST_URL, 'utf8'))
+  const out = path.join(mkdtempSync(path.join(os.tmpdir(), 'replay-viewer-')), declared.replay_viewer.bundle)
+  execFileSync(fileURLToPath(new URL('../../coworld/tools/build_replay_viewer.sh', import.meta.url)), [out])
+  assert.deepEqual(readdirSync(out), ['index.html'])
+  const page = readFileSync(path.join(out, 'index.html'), 'utf8')
+  // The contract: the replay's address from the fragment, then the query; and the messages to the page that frames it.
+  assert.match(page, /location\.hash\.slice\(1\)\)\.get\('replay'\)/)
+  assert.match(page, /location\.search\)\.get\('replay'\)/)
+  for (const type of ['loading', 'ready', 'error']) assert.ok(page.includes(`type: '${type}'`), `it posts ${type}`)
+  assert.match(page, /https:\/\/mcraft\.fun\//)
+  assert.match(page, /replayFileUrl=\$\{encodeURIComponent\(/)
 })
 
 test('seconds on the server: the part of a task\'s window that the stays cover', () => {

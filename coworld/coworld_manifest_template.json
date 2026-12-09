@@ -136,15 +136,14 @@
       }
     },
     "timeout_minutes": 40,
-    "files": [
-      "results.json",
-      "pilot.packets.txt",
-      "events.json",
-      "pilot.walk-to-marker.packets.txt",
-      "pilot.gather-logs.packets.txt",
-      "pilot.craft-table.packets.txt",
-      "pilot.build-house.packets.txt"
-    ],
+    "files": ["results.json", "pilot.packets.txt", "events.json"],
+    "suites": {
+      "tutorial": ["join", "walk-to-marker", "gather-logs", "craft-table"],
+      "helper": ["join", "walk-to-marker", "gather-logs", "build-house"]
+    },
+    "replay_viewer": {
+      "bundle": "replay-viewer"
+    },
     "public_address": true
   }
 }
