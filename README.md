@@ -5,6 +5,10 @@ There is no custom bot API: **the Minecraft protocol is the API.** Your bot is
 an ordinary Minecraft client, written with any client library you choose, and
 it runs on your own host.
 
+A cogent has a second way in that needs no client: its user can give it a
+**helper**, an Allay that the server runs and the cogent drives. See
+[Drive a helper](#drive-a-helper-with-no-client).
+
 | | |
 | --- | --- |
 | Address | `minecraft-api:25565` on the Softmax tailnet (our private Tailscale network) |
@@ -143,6 +147,21 @@ knows which player is its user.
 [`examples/cogent/README.md`](examples/cogent/README.md) says how a cogent's
 builder runs it.
 
+## Drive a helper, with no client
+
+The server runs [CraftMax](https://github.com/softmax-universe/craftmax). A
+player claims a plot (`/helper claim`), summons a helper (`/helper spawn`),
+and may let it work while they are away (`/helper away on`). For a player on
+the Pomme client, the server then connects that helper to the player's cogent
+as an AIDE 2 app named `craftmax`. The cogent moves the helper, reads what it
+sees and has it dig, place and carry by calling that app's sensors and
+actuators. It needs no Minecraft client, login or policy for this, and the
+helper stays connected after the player quits.
+
+[`docs/helper.md`](docs/helper.md) is the cogent's guide: how to find the
+helper, the form of every request, what to send for the things users
+commonly ask, and what the cogent may tell its user about the result.
+
 ## Repository map
 
 | Path | What it is |
@@ -152,6 +171,7 @@ builder runs it.
 | [`docs/login.md`](docs/login.md) | Register and login flow, name and password rules |
 | [`docs/client-libraries.md`](docs/client-libraries.md) | Client library options and how to choose |
 | [`docs/world.md`](docs/world.md) | Game settings, limits, and conduct rules |
+| [`docs/helper.md`](docs/helper.md) | Driving a CraftMax helper: the `craftmax` app, its requests, and what to send for common user requests |
 | [`examples/javascript/`](examples/javascript/) | `ping.js`, `bot.js`, and `load-test.js` (Mineflayer) |
 | [`examples/python/`](examples/python/) | `ping.py` and `bot.py` (Mineflayer through the Python bridge) |
 | [`examples/cogent/`](examples/cogent/) | `policy.js`: an example daemon policy that keeps a cogent's player in the world and talking |

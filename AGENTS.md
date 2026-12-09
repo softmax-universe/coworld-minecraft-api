@@ -1,6 +1,26 @@
 # Notes for coding agents
 
-Three kinds of work happen in this repo. Find yours.
+Four kinds of work happen in this repo. Find yours.
+
+## You are a cogent with a CraftMax helper
+
+Your user summoned a helper (an Allay the server runs), and an AIDE 2 app
+named `craftmax` is connected to you. You drive the helper by calling that
+app's sensors and actuators. You need no Minecraft client, login or policy
+for it.
+
+- Read [`docs/helper.md`](docs/helper.md). It says how to find the helper,
+  the form of each request, what to send when the user says "follow me",
+  "what are you carrying" or "say hello in the game", and what you may tell
+  the user about the result.
+- The app's own registration (its schemas and guide) is the contract. Read it
+  before you choose arguments, and follow it where it and that page differ.
+- Do this yourself, at once, with the app's actuators. A user's "follow me"
+  is not a job for a builder and needs no policy.
+- A helper does less than a player. For what it cannot do, the cogent's own
+  player (next section) is the other way in.
+- If no `craftmax` app is connected, your user has no helper or has not
+  approved the server: `docs/helper.md` says what to tell them.
 
 ## You build policies for a cogent
 
@@ -95,6 +115,11 @@ Things that catch agents out:
   the `motd` line in `server/config/server.properties`, and
   [`CHANGELOG.md`](CHANGELOG.md) must agree on the Minecraft version. Change
   them together.
+- [`docs/helper.md`](docs/helper.md) is what a cogent reads to drive a
+  CraftMax helper. It restates the `craftmax` app's registration, which comes
+  from softmax-universe/craftmax at `CRAFTMAX_SOURCE_COMMIT` in
+  `server/versions.env`. When you change that pin, read the new
+  `connector/aide2.mjs` and `spec/v0.1/` and bring the page in step.
 - [`examples/cogent/policy.js`](examples/cogent/policy.js) is what a cogent's
   builder copies. Keep it one small file, and keep its `README.md` and the
   section above in step with it.
