@@ -93,7 +93,8 @@ gets its own id:
 
 | Version | Id | Built from | Notes |
 | --- | --- | --- | --- |
-| 0.1.4 (canonical) | `cow_01d096ba-08f5-408a-9484-16d32fbd4032` | `a65968f` | The eval image's `softmax-invite` speaks AIDE 2, as workspaces do since 2026-12-05. Hosted certification passed 2026-12-05, and production eval `a95dce83-15f7-457c-84a0-4a14fb1d6063`, asked for by name, passed 4 of 4 |
+| 0.1.5 (canonical) | `cow_328b8c9e-a09c-4daf-a0cb-6a1dbe6c3059` | `117edb7` | The eval image has the `helper` suite, for a cogent that drives its user's CraftMax helper, with a `build-house` task that a model grades. Hosted certification passed 2026-12-09, and production eval `78a916fd-7456-43eb-ac3b-49db164983e1` of the `helper` suite passed 4 of 4, the house graded 8 of 10 with the key the platform gave it |
+| 0.1.4 | `cow_01d096ba-08f5-408a-9484-16d32fbd4032` | `a65968f` | The eval image's `softmax-invite` speaks AIDE 2, as workspaces do since 2026-12-05. Hosted certification passed 2026-12-05, and production eval `a95dce83-15f7-457c-84a0-4a14fb1d6063`, asked for by name, passed 4 of 4 |
 | 0.1.3 | `cow_40489bd5-7703-49da-be11-0477c3bd70cb` | `d4ba08d` | Adds the cogent eval (`cogent_eval`). Hosted certification passed 2026-12-02, and production eval `213d16ca-0a96-4ab5-86f8-0322b97ed60c`, asked for by name, passed 4 of 4. Its eval image has the `softmax-invite` of AIDE 1.0.0, which a workspace no longer answers: eval `0713889c-15fd-41ce-a3c7-7392bacbcca9` of it on 2026-12-05 could not invite the cogent |
 | 0.1.2 | `cow_b215970c-4bc2-4da6-b7cb-611f7501ca50` | `3150f9b` | Adds the AIDE workspace address, `52.4.250.125:443`. Hosted certification passed 2026-11-19. The client still names this id (see below) |
 | 0.1.1 | `cow_d6abf14f-c510-422b-9342-7a2ee5d72f5e` | `33bd850` | Player limit 32. Describes the server as tailnet-only |
