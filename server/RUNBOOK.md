@@ -127,8 +127,7 @@ that side speaks no Minecraft protocol and needs no game client.
   (`owner_away`) unless they ran `/helper away on`, which it remembers. Then
   the helper may work for a week and a million actions per absence
   (`away-work` in `server/config/plugins/CraftmaxAdapter/config.yml`; the
-  adapter's own defaults are 15 minutes and 100 actions). The helper only
-  changes blocks inside its owner's claim, away or not.
+  adapter's own defaults are 15 minutes and 100 actions).
 - **Where a helper may go and build.** Anywhere, with its owner in the game
   or not: `enforce-claims: false` in the same file. The adapter's default
   holds a helper to its owner's 16 x 16 plot. `optional-acts` in that file
