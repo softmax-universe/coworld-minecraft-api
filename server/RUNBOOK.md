@@ -168,9 +168,11 @@ SDK needs Node.js 24, which `install.sh` installs.
   Minecraft jobs inside your claim.`). To mark one, while they are online:
   `sudo mc-rcon "helper class <player> minor"`; `adult` undoes it. It takes
   effect at once and is kept in `plugins/CraftmaxAdapter/classes.yml`. The
-  adapter still cuts a reply to 120 characters for anyone it has not been told
-  is an adult, and to 300 for an adult (`reply-chars` in
-  `plugins/CraftmaxAdapter/moderation.yml`, read at start). The filter's ledger of
+  adapter cuts a reply at the end of a sentence to 250 characters for anyone
+  it has not been told is an adult, and to 300 for an adult (`reply-chars` in
+  `server/config/plugins/CraftmaxAdapter/moderation.yml`, read at start). A
+  reply over 300 characters is replaced with a fixed sentence by the filter
+  before it gets that far. The filter's ledger of
   refused text (hashes only) is `craftmax-gateway/text-ledger/`.
 - **Linking.** A player's Pomme client first asks what the gateway has for
   them (`POST /v1/link/status` with `{"player": "<name>"}`, no credential).

@@ -1,0 +1,16 @@
+# What the CraftMax adapter does to a helper's reply before its player sees it.
+# A deploy copies this file over the live one; the adapter reads it at start.
+# The adapter's own defaults are in softmax-universe/craftmax,
+# adapter/src/main/resources/moderation.yml.
+
+# The longest reply shown, in characters. A longer one is cut at the end of its
+# last whole sentence. `minor` is for every player the adapter has not been
+# told is an adult (`helper class <player> adult`), which is nearly everyone, so
+# it is raised from the adapter's 120 to leave room for a cogent's answer.
+# The gateway's filter takes these same numbers from the adapter, and replaces a
+# reply longer than `adult` with a fixed sentence instead of cutting it.
+reply-chars:
+  minor: 250
+  adult: 300
+# A reply containing any of these is dropped. The adapter's default list.
+blocked-words: [badword]
