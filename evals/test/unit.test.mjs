@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { builtSince, drawLayers, grade, parseGrade, readBox, runGradedTask } from '../grader.mjs'
 import { HELPER, HELPER_COMMANDS, claimHolds, helperSaid } from '../helper.mjs'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { createRequire } from 'node:module'
 import os from 'node:os'
@@ -11,7 +11,7 @@ import test from 'node:test'
 import { invitationText, startInvite } from '../invite.mjs'
 import { loginStep } from '../players.mjs'
 import { createPresence, secondsOnServer } from '../presence.mjs'
-import { trimRecording } from '../recording.mjs'
+import { recordingFromTask, taskMark, taskRecordingName, trimRecording } from '../recording.mjs'
 import { envNumber, serverConfig, setProperties } from '../server.mjs'
 import {
   ARENA, TASKS, helperArenaCommands, arenaCommands, checkJoin, createStop, instructionFor, parseItemCount, parsePlayerList, parsePosition,
@@ -475,6 +475,41 @@ test('a shortened recording is still one that minecraft-web-client\'s reader tak
   assert.deepEqual(read.header, JSON.parse(HEADER))
   assert.deepEqual(read.packets.map((packet) => [packet.name, packet.diff]), [['login', 0], ['update_time', 1], ['position', 3], ['collect', 1500]])
   assert.deepEqual(read.packets[2].params, JSON.parse(place(1, -5.5)))
+})
+
+test('a recording that starts at a task: nothing before the task\'s mark waits', () => {
+  const { parseReplayContents } = createRequire(import.meta.url)('mcraft-fun-mineflayer/build/packetsLogger.js')
+  const recorded = [
+    HEADER, 'S play:login +0 {"entityId":1}', 'S play:map_chunk +40 {"x":0}', taskMark('join'), 'S play:player_chat +900 {"a":"hello +5 "}',
+    'S play:block_change +2000 {"type":1}', taskMark('build-house'), 'S play:player_chat +30 {"a":"build"}', 'S play:block_change +700 {"type":2}', ''
+  ].join('\n')
+  // The marks stay where they were when the recording is shortened, and the viewer's reader skips them.
+  const shortened = trimRecording(recorded)
+  assert.deepEqual(shortened.split('\n').filter((line) => line.startsWith('#')), ['# task join', '# task build-house'])
+  assert.deepEqual(parseReplayContents(shortened).packets.map((packet) => packet.diff), [0, 40, 900, 1500, 30, 700])
+
+  const fromHouse = recordingFromTask(shortened, 'build-house')
+  assert.deepEqual(fromHouse.split('\n'), [
+    HEADER, 'S play:login +0 {"entityId":1}', 'S play:map_chunk +0 {"x":0}', '# task join', 'S play:player_chat +0 {"a":"hello +5 "}',
+    'S play:block_change +0 {"type":1}', '# task build-house', 'S play:player_chat +30 {"a":"build"}', 'S play:block_change +700 {"type":2}', ''
+  ])
+  // The same packets in the same order, and only the waits before the task differ.
+  const read = parseReplayContents(fromHouse)
+  assert.deepEqual(read.header, JSON.parse(HEADER))
+  assert.deepEqual(read.packets.map((packet) => [packet.name, packet.params]), parseReplayContents(shortened).packets.map((packet) => [packet.name, packet.params]))
+  assert.deepEqual(read.packets.map((packet) => packet.diff), [0, 0, 0, 0, 30, 700])
+  assert.deepEqual(parseReplayContents(recordingFromTask(shortened, 'join')).packets.map((packet) => packet.diff), [0, 0, 900, 1500, 30, 700])
+  // A task that never started has no mark, and so no recording.
+  assert.equal(recordingFromTask(shortened, 'gather-logs'), null)
+  assert.equal(recordingFromTask('', 'join'), null)
+})
+
+test('the manifest lists a recording for every task after a suite\'s first', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../../coworld/coworld_manifest_template.json', import.meta.url), 'utf8'))
+  assert.equal(taskRecordingName('build-house'), 'pilot.build-house.packets.txt')
+  for (const suite of Object.values(SUITES)) {
+    for (const task of suite.slice(1)) assert.ok(manifest.cogent_eval.files.includes(taskRecordingName(task.id)), `${taskRecordingName(task.id)} is in cogent_eval.files`)
+  }
 })
 
 test('seconds on the server: the part of a task\'s window that the stays cover', () => {

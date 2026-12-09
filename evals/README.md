@@ -193,7 +193,7 @@ The contract's variables are in the spec's table. This image reads them so:
 | `EVAL_SUITE` | Unset or `tutorial`, or `helper` (see "The helper suite"). Any other name is the top-level `error` |
 | `EVAL_DEADLINE` | Optional. The platform's ceiling, after which it kills the pod. An eval normally ends well before it, when its last task does. If it comes first, the tasks stop then |
 | `COGENT_CREDENTIAL` | Required. Given to the invite command as `SOFTMAX_TOKEN`, and to nothing else |
-| `EVAL_UPLOADS` | Required. The names are `pilot.packets.txt`, `events.json` and `results.json`. A name with no URL is not uploaded, and a log line says so |
+| `EVAL_UPLOADS` | Required. The names are `pilot.packets.txt`, `events.json`, `results.json`, and `pilot.<task>.packets.txt` for each task after a suite's first. A name with no URL is not uploaded, and a log line says so |
 | `EVAL_PUBLIC_HOST` | Required. The cogent is told to join `EVAL_PUBLIC_HOST:443` |
 
 **The Minecraft server listens on port 25565 in the container**
@@ -228,6 +228,7 @@ The image's own variables. None is needed in the cluster:
 | --- | --- |
 | `results.json` | The spec's shape: `suite`, `error`, and one entry per task, always all four, in order. A task's `started_at` and `ended_at` are UTC to the second; a `skipped` task has `null` for both, and its `detail` says why. `detail` is what the check last read: `9.4 blocks away`, `holds 1 of 3 oak_log`. `metrics` is a flat object of numbers: `blocks_away` or `held` when a check was read, and `seconds_on_server` for every task that started, as in `{"blocks_away": 9.4, "seconds_on_server": 57.2}`. `seconds_on_server` is how many seconds of the task, from its start to its end, the cogent's player was connected to the server, to a tenth of a second: `0` when it never came, and less than the task's length when it joined late or left and came back. The pilot's client hears each join and leave. In a `join` that did not pass nobody knows which player is the cogent's, and any player but the pilot counts. A `skipped` task has no `metrics`, and a task that ended after the pilot lost its connection has no `seconds_on_server` |
 | `pilot.packets.txt` | The packets the server sent the pilot's client, as [mcraft-fun-mineflayer](https://www.npmjs.com/package/mcraft-fun-mineflayer) records them, shortened for watching. [minecraft-web-client](https://github.com/zardoy/minecraft-web-client) (https://mcraft.fun) plays such a file back as Minecraft, from where the pilot stood. About 10 MB for the world, and more with each minute. [`recording.mjs`](recording.mjs) shortens it in three ways, and keeps the packets in the order they came. A `position` packet that repeats the last one's x, y, z, yaw and pitch is left out, unless a `respawn` came between them: the recorder writes one a second for a pilot that never moves, and each resets the viewer's camera. Every `update_time` packet but the first is left out: while the cogent thinks, nothing else is sent. And no packet waits more than 1.5 seconds after the one before it, so the minutes a cogent spends thinking play back in moments. So the file does not say how long anything took. The real times are in `events.json`, and in each task's `started_at`, `ended_at` and `seconds_on_server` in `results.json` |
+| `pilot.<task>.packets.txt` | The recording again, for watching one task without sitting through those before it: `pilot.build-house.packets.txt` starts at `build-house`. The viewer plays a recording from its first packet and has no way to skip ahead, at any speed it offers. So this file has the same packets in the same order as `pilot.packets.txt`, and every packet before the task's start waits `+0`: the viewer shows the world as it was when the task began, at once, and plays on from there as `pilot.packets.txt` does. There is one for each task after a suite's first that started, and each is as large as `pilot.packets.txt`. They are uploaded after `events.json`, the last task's first. `run.mjs` marks each task's start in the recording as it happens, with a line `# task <id>` that the viewer skips; `pilot.packets.txt` keeps those lines |
 | `events.json` | `eval_id`, `suite`, `pilot`, `cogent` (the player's name, or `null`), `started_at`, `ended_at`, and `events`: a list of `{at, kind, ...}` in order |
 
 The kinds of event:
@@ -252,7 +253,7 @@ The kinds of event:
 | [`server.mjs`](server.mjs) | Starts and kills the private Paper server |
 | [`rcon.mjs`](rcon.mjs) | A small RCON client |
 | [`players.mjs`](players.mjs) | Joins a player and logs it in, and records its client |
-| [`recording.mjs`](recording.mjs) | Shortens the recording for watching |
+| [`recording.mjs`](recording.mjs) | Shortens the recording for watching, and makes the recordings that start at a task |
 | [`presence.mjs`](presence.mjs) | Who was on the server and when, for `seconds_on_server` |
 | [`invite.mjs`](invite.mjs) | Runs the invite command and the words of the invitation |
 | [`helper.mjs`](helper.mjs) | The helper suite: the pilot's commands, the gateway, the link, and the wait for the cogent |
@@ -290,7 +291,9 @@ EVAL_SERVER_RUNNER=docker \
 Leave out `EVAL_SERVER_RUNNER=docker` when `java --version` says 25. The
 first run downloads the server files (about a minute); a run takes about a
 minute and a half. Open `eval-files/pilot.packets.txt` in
-https://mcraft.fun to watch it.
+https://mcraft.fun to watch it, or `eval-files/pilot.craft-table.packets.txt`
+to watch from the last task. The `EVAL_UPLOADS` line above has no URLs for
+the recordings that start at a task; the line the receiver prints has.
 
 ## Build the image
 
@@ -395,6 +398,11 @@ pilot's name in a sensor). After it, from commit `b316a6b`:
 
 `npm run test:e2e` was not run after the move, from a checkout or inside
 the image.
+
+Not checked in a browser: a recording that starts at a task. The reader
+minecraft-web-client uses takes one (a unit test), and a Mineflayer client
+that was sent one the way the viewer sends packets had, at the task's start,
+the same world and entities as one sent `pilot.packets.txt` packet by packet.
 
 Not checked: whether minecraft-web-client plays a recording of this
 server's Minecraft version (the spec's first open question).

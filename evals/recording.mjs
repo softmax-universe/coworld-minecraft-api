@@ -10,6 +10,10 @@
 //
 // How long things really took is in events.json and in the tasks' times in
 // results.json, which nothing here touches.
+//
+// The viewer plays a recording from its first packet and cannot skip ahead.
+// So the eval marks in the recording where each task starts, and writes one
+// more recording per task that reaches that mark without waiting.
 
 // A packet's line: `S play:<name> +<ms since the line before> <json>`.
 const PACKET = /^([SC]) ([^ :]+):([^ :]+) \+(\d+)(?= |$)/
@@ -77,4 +81,33 @@ export function trimRecording (text, { maxGapMs = 1500 } = {}) {
     kept.push(gap === Number(ms) ? line : `${side} ${state}:${name} +${gap}${line.slice(head.length)}`)
   })
   return kept.join('\n')
+}
+
+/**
+ * The line that marks where a task starts. The viewer's reader skips a line
+ * that starts with `#`, and so does trimRecording.
+ */
+export const taskMark = (taskId) => `# task ${taskId}`
+
+/** The name of the recording that starts at a task. */
+export const taskRecordingName = (taskId) => `pilot.${taskId}.packets.txt`
+
+/**
+ * The same recording, with every packet before a task's mark waiting +0.
+ * The viewer waits a packet's time after it sends that packet, so it sends
+ * the world and all that happened before the task at once, and plays the
+ * task and what follows as the recording has them. Null when the recording
+ * has no mark for the task.
+ */
+export function recordingFromTask (text, taskId) {
+  const lines = text.split('\n')
+  const mark = lines.indexOf(taskMark(taskId))
+  if (mark < 0) return null
+  for (let index = 1; index < mark; index++) {
+    const match = PACKET.exec(lines[index])
+    if (!match || match[4] === '0') continue
+    const [head, side, state, name] = match
+    lines[index] = `${side} ${state}:${name} +0${lines[index].slice(head.length)}`
+  }
+  return lines.join('\n')
 }

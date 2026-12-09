@@ -14,7 +14,12 @@ import path from 'node:path'
 const dir = path.resolve(process.argv[2] || 'eval-files')
 const port = Number(process.argv[3] || 8765)
 const host = process.env.RECEIVER_HOST || '127.0.0.1'
-const NAMES = ['pilot.packets.txt', 'events.json', 'results.json']
+const NAMES = [
+  'pilot.packets.txt', 'events.json',
+  // The recordings that start at a task: one for each task after a suite's first.
+  'pilot.walk-to-marker.packets.txt', 'pilot.gather-logs.packets.txt', 'pilot.craft-table.packets.txt', 'pilot.build-house.packets.txt',
+  'results.json'
+]
 
 mkdirSync(dir, { recursive: true })
 http.createServer((request, response) => {

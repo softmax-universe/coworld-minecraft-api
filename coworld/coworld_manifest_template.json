@@ -136,7 +136,15 @@
       }
     },
     "timeout_minutes": 40,
-    "files": ["results.json", "pilot.packets.txt", "events.json"],
+    "files": [
+      "results.json",
+      "pilot.packets.txt",
+      "events.json",
+      "pilot.walk-to-marker.packets.txt",
+      "pilot.gather-logs.packets.txt",
+      "pilot.craft-table.packets.txt",
+      "pilot.build-house.packets.txt"
+    ],
     "public_address": true
   }
 }
