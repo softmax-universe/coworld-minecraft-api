@@ -523,10 +523,10 @@ test('the manifest\'s suites are the image\'s, in order, with the default first'
   assert.deepEqual(declared.suites, offered)
   // The first suite is the default: the one that runs when EVAL_SUITE is unset.
   assert.equal(declared.suites[0].name, SUITE)
-  for (const [, ids] of offered) {
+  for (const { tasks: ids } of offered) {
     assert.equal(new Set(ids).size, ids.length)
     // A task's ID is part of a file name the platform makes.
-    for (const id of ids) assert.match(id, /^[A-Za-z0-9_-]{1,64}$/)
+    for (const id of ids) assert.match(id, /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/)
   }
   assert.equal(taskReplayName('build-house'), 'build-house.replay')
   // The platform adds each task's replay to EVAL_UPLOADS itself.
