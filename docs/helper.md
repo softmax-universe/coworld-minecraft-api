@@ -168,6 +168,9 @@ server moderates every line, and may change it. Its answer says what was shown
 
 - The helper changes blocks only inside the plot its owner claimed, whether
   the owner is in the game or not.
+- The helper may fly anywhere while its owner is in the game. Once the owner
+  has left it stays inside the plot: a move past it is refused with
+  `not_in_claim` and the note "outside roam area".
 - With `/helper away on`, a helper may work for a week and a million actions
   after its owner leaves. The count starts again each time the owner leaves.
 - A helper can do less than a player. If the work needs something its

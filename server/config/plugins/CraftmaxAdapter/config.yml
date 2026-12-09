@@ -19,3 +19,10 @@ server-name: minecraft-api
 away-work:
   minutes: 10080
   actions: 1000000
+# How far outside its owner's 16 x 16 plot a helper may fly, in blocks, while
+# the owner is in the game. The adapter's default is 16. Here a helper should
+# go wherever its cogent sends it, so this is the width of the world. Two
+# limits stay, because the adapter has no setting for them: once the owner has
+# left, a helper is held to the plot itself, and it changes blocks only inside
+# the plot at any time.
+roam-margin: 30000000
