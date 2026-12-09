@@ -519,10 +519,10 @@ const MANIFEST_URL = new URL('../../coworld/coworld_manifest_template.json', imp
 
 test('the manifest\'s suites are the image\'s, in order, with the default first', () => {
   const { cogent_eval: declared } = JSON.parse(readFileSync(MANIFEST_URL, 'utf8'))
-  const offered = Object.entries(SUITES).map(([name, tasks]) => [name, tasks.map((task) => task.id)])
-  assert.deepEqual(Object.entries(declared.suites), offered)
+  const offered = Object.entries(SUITES).map(([name, tasks]) => ({ name, tasks: tasks.map((task) => task.id) }))
+  assert.deepEqual(declared.suites, offered)
   // The first suite is the default: the one that runs when EVAL_SUITE is unset.
-  assert.equal(Object.keys(declared.suites)[0], SUITE)
+  assert.equal(declared.suites[0].name, SUITE)
   for (const [, ids] of offered) {
     assert.equal(new Set(ids).size, ids.length)
     // A task's ID is part of a file name the platform makes.
