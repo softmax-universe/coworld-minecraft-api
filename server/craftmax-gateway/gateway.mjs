@@ -167,6 +167,8 @@ export class Gateway {
    */
   constructor({ connector, bridge, links, playerKey, classOf = () => 'minor', log = console.log }) {
     Object.assign(this, { connector, makeBridge: bridge, links, playerKey, classOf, log })
+    // Says `change` whenever what playerStatus() answers may have changed.
+    this.changes = new EventEmitter().setMaxListeners(0)
     this.owners = new Map() // body -> owner id
     this.seen = new Map() // body -> { appeared, state }: the latest of each
     this.views = new Map() // owner id -> OwnerView
@@ -212,6 +214,7 @@ export class Gateway {
   }
   /** Runs a bridge for each linked player who has a helper, and no other. */
   reconcile() {
+    queueMicrotask(() => this.changes.emit('change'))
     const wanted = new Map()
     for (const link of this.links.all()) {
       const owner = ownerId(this.playerKey, link.player)
@@ -232,6 +235,7 @@ export class Gateway {
     const bridge = this.makeBridge({ connector: view, workspace: link.workspace, token: link.token, chatBody: body, chatOwner: owner })
     bridge.on('status', (status) => {
       this.log(`${link.player}: ${status.state}`)
+      queueMicrotask(() => this.changes.emit('change'))
       // Something the player said to their helper did not reach their cogent.
       const running = this.bridges.get(player)
       if (status.state === 'chat-not-delivered' && running?.bridge === bridge) {
@@ -337,7 +341,7 @@ export async function softmaxAccount(api, token, fetcher = fetch) {
 const STATUS = { invalid_request: 400, invalid_token: 401, no_workspace: 409, player_linked: 409, softmax_unavailable: 502 }
 
 /** The HTTP endpoint a player's game client links through. */
-export function httpServer({ gateway, links, account }) {
+export function httpServer({ gateway, links, account, holdMs = 25_000 }) {
   const send = (response, status, body, headers = {}) => {
     response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers })
     response.end(JSON.stringify(body))
@@ -356,9 +360,29 @@ export function httpServer({ gateway, links, account }) {
       const route = new URL(request.url, 'http://gateway').pathname
       if (request.method === 'GET' && route === '/healthz') return send(response, 200, gateway.status())
       if (request.method === 'POST' && route === '/v1/link/status') {
-        const { player } = await read(request)
+        // The answer carries a `version`. A client that sends the version it
+        // has as `known` is answered when the status is no longer that one,
+        // or after `holdMs` with the same: a push, over plain HTTP.
+        const { player, known } = await read(request)
         if (typeof player !== 'string' || !PLAYER_NAME.test(player)) throw refusal('invalid_request')
-        return send(response, 200, gateway.playerStatus(player))
+        const now = () => {
+          const status = gateway.playerStatus(player)
+          return { ...status, version: createHash('sha256').update(JSON.stringify(status)).digest('hex').slice(0, 16) }
+        }
+        if (now().version !== known) return send(response, 200, now())
+        return await new Promise((resolve) => {
+          const done = () => {
+            clearTimeout(timer)
+            gateway.changes.off('change', changed)
+            response.off('close', done)
+            if (!response.destroyed) send(response, 200, now())
+            resolve()
+          }
+          const changed = () => { if (now().version !== known) done() }
+          const timer = setTimeout(done, holdMs)
+          gateway.changes.on('change', changed)
+          response.on('close', done)
+        })
       }
       if (route !== '/v1/link' || !['PUT', 'DELETE'].includes(request.method)) return send(response, 404, { error: 'not_found' })
       const bearer = /^Bearer ([^\s]+)$/.exec(request.headers.authorization ?? '')

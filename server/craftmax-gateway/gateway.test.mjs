@@ -131,12 +131,12 @@ test('a credential Softmax refuses is forgotten, and the name stays taken', () =
 })
 
 test('linking takes a bearer token that Softmax vouches for', async (t) => {
-  const { links, gateway } = fixture()
+  const { connector, links, gateway } = fixture()
   const account = async (token) => {
     if (token !== 'good' && token !== 'other') throw Object.assign(new Error('invalid_token'), { code: 'invalid_token' })
     return token === 'good' ? { account: 'ada@x', workspace: 'ws_a' } : { account: 'eve@x', workspace: 'ws_e' }
   }
-  const server = httpServer({ gateway, links, account }).listen(0, '127.0.0.1')
+  const server = httpServer({ gateway, links, account, holdMs: 500 }).listen(0, '127.0.0.1')
   t.after(() => server.close())
   await new Promise((resolve) => server.once('listening', resolve))
   const call = async (method, token, body) => {
@@ -145,8 +145,24 @@ test('linking takes a bearer token that Softmax vouches for', async (t) => {
   }
   const status = async (player) => {
     const response = await fetch(`http://127.0.0.1:${server.address().port}/v1/link/status`, { method: 'POST', body: JSON.stringify({ player }) })
-    return [response.status, await response.json()]
+    const { version, ...body } = await response.json()
+    return [response.status, body]
   }
+  // A client that says which answer it has is answered when that changes.
+  const wait = async (known) => {
+    const started = Date.now()
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/v1/link/status`, { method: 'POST', body: JSON.stringify({ player: 'Zoe', known }) })
+    return { ...(await response.json()), ms: Date.now() - started }
+  }
+  const first = await wait()
+  assert.deepEqual([first.linked, first.helper, typeof first.version], [false, false, 'string'])
+  const held = wait(first.version)
+  setTimeout(() => connector.appear('h_zoe', 'Zoe'), 100)
+  const pushed = await held
+  assert.deepEqual([pushed.helper, pushed.version !== first.version, pushed.ms >= 90 && pushed.ms < 400], [true, true, true])
+  // With no change it is answered the same, once the hold is over.
+  const same = await wait(pushed.version)
+  assert.deepEqual([same.version, same.ms >= 450], [pushed.version, true])
   assert.deepEqual(await status('Ada'), [200, { linked: false, helper: false }])
   assert.deepEqual(await status('not a name'), [400, { error: 'invalid_request' }])
   assert.deepEqual(await call('PUT', null, { player: 'Ada' }), [401, { error: 'invalid_token' }])

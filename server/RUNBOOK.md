@@ -172,6 +172,9 @@ SDK needs Node.js 24, which `install.sh` installs.
   refused text (hashes only) is `craftmax-gateway/text-ledger/`.
 - **Linking.** A player's Pomme client first asks what the gateway has for
   them (`POST /v1/link/status` with `{"player": "<name>"}`, no credential).
+  The answer has a `version`; a client that sends it back as `known` is
+  answered when the status changes, or after 25 seconds with the same, which
+  is how the client hears of a change at once.
   If they have a helper and the gateway holds no credential for them, the
   client has the player approve a Softmax sign-in in their browser,
   which makes a new credential, and sends that one: `PUT /v1/link` to port
