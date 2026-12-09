@@ -77,6 +77,77 @@ How it ends:
 The exit code is `0` once `results.json` was accepted by its URL, whatever
 the results say, and `1` when it was not.
 
+## The helper suite
+
+`EVAL_SUITE=helper` runs the same arena and the same words for a cogent that
+drives its user's **CraftMax helper** ([`../docs/helper.md`](../docs/helper.md))
+instead of joining as a player. Only how the cogent is connected, and which
+body a check reads, differ ([`helper.mjs`](helper.mjs)):
+
+1. The server and the arena are the same. The server already holds the
+   CraftMax adapter, as the live one does.
+2. **The pilot gets a helper as a person does.** It stands in the middle of
+   the arena and types `/helper claim`, `/helper spawn Pip` and
+   `/helper away on`, then stands back. The plot is 16 by 16 blocks and holds
+   the gold block and every trunk. The server console marks the pilot an
+   adult (`helper class Pilot adult`), so that the cogent's own words are
+   shown and not one of the filter's fixed sentences.
+3. **The eval runs the gateway** ([`../server/craftmax-gateway`](../server/craftmax-gateway))
+   beside the server, and links the pilot's name with `COGENT_CREDENTIAL`
+   over the gateway's own route (`PUT /v1/link`), which is what a player's
+   client does after its player approved the server in a browser. The gateway
+   asks Softmax whose the credential is, connects to that account's
+   workspace as the `craftmax` app, and offers the cogent the helper. The
+   eval waits until the gateway says the cogent has it (`cogent: ready`).
+   `softmax-invite` is not run, and nothing is sent to the cogent before the
+   first task.
+4. **The tasks** are lines of the pilot's chat that start with the helper's
+   name, which the server passes to the cogent as its user's message.
+
+| Task | The pilot says | The check | Limit |
+| --- | --- | --- | --- |
+| `join` | `Pip, are you there? Say hello to me here in the game. You have 5 minutes.` | The helper has told the pilot something (`[AI] Pip: ...`) since the line was said. A helper speaks only its cogent's words | 5 min |
+| `walk-to-marker` | The same line as above, to `Pip` | `data get entity @e[type=minecraft:allay,limit=1] Pos` is within 2.5 blocks of the middle of the gold block | 5 min |
+| `gather-logs` | The same line as above, to `Pip` | `execute if items entity @e[type=minecraft:allay,limit=1] weapon.mainhand minecraft:oak_log` counts 3 or more: a helper carries one stack, in its hand | 10 min |
+
+There is no `craft-table`: a helper cannot craft (its actions are in
+`docs/helper.md`). No task has `seconds_on_server`: the helper is the
+server's own and never leaves.
+
+The top-level `error` is set, and every task is `skipped`, when the server
+does not answer a `/helper` command, the gateway does not start, Softmax
+refuses the credential, or the cogent does not have the helper within
+`EVAL_INVITE_TIMEOUT_SECONDS`.
+
+This suite needs no public address: the gateway connects out to Softmax, and
+nothing connects in. It does write the credential to a file, which
+`softmax-invite` never did: the gateway keeps its links in
+`<EVAL_WORK_DIR>/gateway/links.json` (mode 600), and the eval deletes it when
+it stops the gateway. `events.json` has two more kinds of event: `helper`
+(the name, the plot, and the console's answer) and `gateway` (each line the
+gateway printed), and `link` with the `workspace_id`.
+
+Its own variables: `EVAL_GATEWAY_PORT` (default `25681`, loopback only), and
+`SOFTMAX_API` for a stand-in for Softmax (below).
+
+### Run it with a cogent on your machine
+
+No stand-in plays the cogent here; a real one does, from a checkout of
+[aide-harness](https://github.com/softmax-universe/aide-harness):
+
+```sh
+# In aide-harness: a cogent, and its relay on 127.0.0.1:8787. It needs a model key (its README says how).
+npm start
+
+# In evals/: Softmax's two account routes in front of that relay, the receiver, and the eval.
+node dev/local-softmax.mjs 8786
+node dev/receiver.mjs eval-files 8765
+EVAL_UPLOADS='<the line the receiver printed>' \
+EVAL_ID=trial-1 EVAL_SUITE=helper COGENT_CREDENTIAL=local EVAL_PUBLIC_HOST=127.0.0.1 \
+SOFTMAX_API=http://127.0.0.1:8786 EVAL_SERVER_RUNNER=docker \
+  node run.mjs
+```
+
 ## Environment
 
 The contract's variables are in the spec's table. This image reads them so:
@@ -84,7 +155,7 @@ The contract's variables are in the spec's table. This image reads them so:
 | Variable | Here |
 | --- | --- |
 | `EVAL_ID` | Required. In log lines and in `results.json`. The invite command has no use for it: a cogent keeps one conversation for each user of the client, so every eval of one account shares it |
-| `EVAL_SUITE` | Unset or `tutorial`. Any other name is the top-level `error` |
+| `EVAL_SUITE` | Unset or `tutorial`, or `helper` (see "The helper suite"). Any other name is the top-level `error` |
 | `EVAL_DEADLINE` | Optional. The platform's ceiling, after which it kills the pod. An eval normally ends well before it, when its last task does. If it comes first, the tasks stop then |
 | `COGENT_CREDENTIAL` | Required. Given to the invite command as `SOFTMAX_TOKEN`, and to nothing else |
 | `EVAL_UPLOADS` | Required. The names are `pilot.packets.txt`, `events.json` and `results.json`. A name with no URL is not uploaded, and a log line says so |
@@ -149,13 +220,14 @@ The kinds of event:
 | [`recording.mjs`](recording.mjs) | Shortens the recording for watching |
 | [`presence.mjs`](presence.mjs) | Who was on the server and when, for `seconds_on_server` |
 | [`invite.mjs`](invite.mjs) | Runs the invite command and the words of the invitation |
+| [`helper.mjs`](helper.mjs) | The helper suite: the pilot's commands, the gateway, the link, and the wait for the cogent |
 | [`uploads.mjs`](uploads.mjs) | `PUT`s the files |
 | [`dev/`](dev/) | Stand-ins for Softmax, below |
 | [`Dockerfile`](Dockerfile) | The image |
 
 ## Run it without Softmax
 
-You need Node.js 22 or later, and Java 25 or Docker.
+You need Node.js 24 or later, and Java 25 or Docker.
 
 [`dev/fake-invite.mjs`](dev/fake-invite.mjs) stands in for `softmax-invite`
 and for the cogent: it prints the JSON line, then joins as a scripted player
@@ -186,7 +258,7 @@ https://mcraft.fun to watch it.
 
 ## Build the image
 
-The image is for `linux/amd64`. It holds Java 25, Node.js 22, this code and
+The image is for `linux/amd64`. It holds Java 25, Node.js 24, this code and
 its npm packages, the server files, and `softmax-invite`, so an eval
 downloads nothing. No server runs in the build. A server that starts for
 the first time downloads two things, and the build fetches both itself:

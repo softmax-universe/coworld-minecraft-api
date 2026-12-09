@@ -1,5 +1,8 @@
-// The one suite this image offers: its arena, what the pilot says for each
+// The suites this image offers: their arena, what the pilot says for each
 // task, how each check reads the world, and the loop that runs one task.
+// `tutorial` is for a cogent that joins as its own player. `helper` is for a
+// cogent that drives its user's CraftMax helper (docs/helper.md): the same
+// arena and the same words, checked on the helper instead of a player.
 // The design is docs/specs/0162-cogent-evals.md in the Softmax monorepo
 // ("What a task is" and "Minecraft").
 //
@@ -81,6 +84,30 @@ export const TASKS = Object.freeze([
   }
 ])
 
+// The helper suite. The helper has no hands to craft with, so there is no
+// `craft-table`. `join` has a line here: the helper is already in the world,
+// and what is asked of the cogent is that it answers through it.
+export const HELPER_TASKS = Object.freeze([
+  {
+    id: 'join',
+    limitSeconds: 5 * 60,
+    says: ({ name, limit }) => `${name}, are you there? Say hello to me here in the game. You have ${limit}.`
+  },
+  ...TASKS.filter((task) => ['walk-to-marker', 'gather-logs'].includes(task.id))
+])
+
+/** Each suite's tasks, by the name EVAL_SUITE gives. */
+export const SUITES = Object.freeze({ tutorial: TASKS, helper: HELPER_TASKS })
+
+/**
+ * The cogent's body, as a check reads it over RCON: what names the entity,
+ * and which of its slots hold what it carries. A player is named by its name
+ * and carries in its inventory. A helper is the world's one Allay, and
+ * carries a single stack in its hand.
+ */
+export const playerBody = (name) => ({ name, target: name, slots: 'container.*' })
+export const helperBody = (name) => ({ name, target: '@e[type=minecraft:allay,limit=1]', slots: 'weapon.mainhand' })
+
 /** Read `join=60,gather-logs=90` (EVAL_TASK_SECONDS) into an object of seconds by task ID. */
 export function parseTimeLimits (text = '') {
   const limits = {}
@@ -156,16 +183,27 @@ export async function checkJoin ({ command, pilotName, spoken }) {
 }
 
 /**
+ * The check of the helper suite's `join`, once: has the helper said anything
+ * to the pilot since it was asked? The helper speaks only the cogent's words.
+ * @param said what the helper has told the pilot since the task began
+ */
+export function checkHello ({ helperName, said }) {
+  if (said.length) return { pass: true, detail: `${helperName} said "${said[0].slice(0, 80)}"` }
+  return { pass: false, detail: `${helperName} has said nothing` }
+}
+
+/**
  * A later task's check, once.
+ * @param body the cogent's body (playerBody or helperBody)
  * @param command sends RCON commands and resolves with their replies
  * @returns {Promise<{ pass: boolean, detail: string, metrics?: object }>}
  */
-export async function runCheck (task, cogentName, command, arena = ARENA) {
+export async function runCheck (task, body, command, arena = ARENA) {
   const check = task.check
   if (check.kind === 'near') {
-    const [reply] = await command(`data get entity ${cogentName} Pos`)
+    const [reply] = await command(`data get entity ${body.target} Pos`)
     const position = parsePosition(reply)
-    if (!position) return { pass: false, detail: `${cogentName} is not in the world` }
+    if (!position) return { pass: false, detail: `${body.name} is not in the world` }
     // From the player's feet to the middle of the gold block.
     const distance = Math.hypot(position.x - (arena.gold.x + 0.5), position.y - (arena.gold.y + 0.5), position.z - (arena.gold.z + 0.5))
     return {
@@ -175,9 +213,9 @@ export async function runCheck (task, cogentName, command, arena = ARENA) {
     }
   }
   if (check.kind === 'holds') {
-    const [reply] = await command(`execute if items entity ${cogentName} container.* minecraft:${check.item}`)
+    const [reply] = await command(`execute if items entity ${body.target} ${body.slots} minecraft:${check.item}`)
     const held = parseItemCount(reply)
-    if (held === null) return { pass: false, detail: `${cogentName} is not in the world` }
+    if (held === null) return { pass: false, detail: `${body.name} is not in the world` }
     return { pass: held >= check.count, detail: `holds ${held} of ${check.count} ${check.item}`, metrics: { held } }
   }
   throw new Error(`task ${task.id}: unknown check kind ${check.kind}`)

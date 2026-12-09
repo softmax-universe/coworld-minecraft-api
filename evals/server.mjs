@@ -16,6 +16,8 @@ import { settledWithin, sleep } from './wait.mjs'
 
 const REPO_SERVER_DIR = fileURLToPath(new URL('../server', import.meta.url))
 const CONTAINER_DIR = '/opt/minecraft-api'
+// Where the CraftMax adapter listens (server/config/plugins/CraftmaxAdapter/config.yml).
+const ADAPTER_PORT = 25680
 
 /**
  * A number from the environment. Throws when it is set to something that is
@@ -80,7 +82,7 @@ async function prepareTemplate (config, log) {
     return config.template
   }
   let pinned = ''
-  for (const name of ['versions.env', 'fetch.sh', 'fetch-libraries.sh', 'authme-libraries.lock']) {
+  for (const name of ['versions.env', 'fetch.sh', 'fetch-libraries.sh', 'authme-libraries.lock', 'fetch-gateway.sh', 'craftmax-gateway/package-lock.json']) {
     pinned += await readFile(path.join(REPO_SERVER_DIR, name), 'utf8')
   }
   const key = createHash('sha256').update(pinned).update(config.runner).digest('hex').slice(0, 12)
@@ -106,6 +108,9 @@ async function prepareTemplate (config, log) {
     await run('bash', [path.join(REPO_SERVER_DIR, 'fetch-libraries.sh'), template])
     await run(patchOnly[0], patchOnly.slice(1), { cwd: template })
   }
+  // The CraftMax gateway, for the helper suite. It is this process's kind of
+  // program (Node.js), so it is fetched here whichever way the server runs.
+  await run('bash', [path.join(REPO_SERVER_DIR, 'fetch-gateway.sh'), template])
   await writeFile(readyFile, `${new Date().toISOString()}\n`)
   return template
 }
@@ -125,12 +130,13 @@ export function setProperties (text, values) {
 /**
  * Start a clean server for one eval. Resolves once RCON answers.
  * @param workDir the eval's own directory: the server's files and log go in it
+ * @param helper whether the eval runs the CraftMax gateway beside the server
  * @param signal an AbortSignal that gives up the wait for the server
- * @returns {{ command, stop, logFile }} `command(...commands)` sends RCON
+ * @returns {{ command, stop, logFile, dir }} `command(...commands)` sends RCON
  *   commands and resolves with their replies; `stop()` kills the server and
- *   deletes its files.
+ *   deletes its files; `dir` is the server's own copy of its files.
  */
-export async function startServer ({ config, workDir, log = () => {}, signal }) {
+export async function startServer ({ config, workDir, helper = false, log = () => {}, signal }) {
   const template = await prepareTemplate(config, log)
   const instance = path.join(workDir, 'server')
   const logFile = path.join(workDir, 'server.log')
@@ -147,6 +153,17 @@ export async function startServer ({ config, workDir, log = () => {}, signal }) 
     // config change needs no new download.
     await cp(path.join(REPO_SERVER_DIR, 'config'), instance, { recursive: true })
     await cp(path.join(REPO_SERVER_DIR, 'start.sh'), path.join(instance, 'start.sh'))
+    for (const name of ['gateway.mjs', 'cogent.mjs']) {
+      await cp(path.join(REPO_SERVER_DIR, 'craftmax-gateway', name), path.join(instance, 'craftmax-gateway', name))
+    }
+  }
+  // The gateway runs in this process's place, not in the server's container,
+  // so there the adapter must listen on more than the container's loopback.
+  // The port is published on this machine's loopback only.
+  const adapterOutside = helper && config.runner === 'docker'
+  if (adapterOutside) {
+    const adapterFile = path.join(instance, 'plugins', 'CraftmaxAdapter', 'config.yml')
+    await writeFile(adapterFile, (await readFile(adapterFile, 'utf8')).replace(/^bind: .*$/m, 'bind: 0.0.0.0'))
   }
   await rm(path.join(instance, '.ready'), { force: true })
   const propertiesFile = path.join(instance, 'server.properties')
@@ -167,6 +184,7 @@ export async function startServer ({ config, workDir, log = () => {}, signal }) 
       '-p', `${config.mcPort}:${config.mcPort}`,
       // RCON on the loopback address only.
       '-p', `127.0.0.1:${config.rconPort}:${config.rconPort}`,
+      ...(adapterOutside ? ['-p', `127.0.0.1:${ADAPTER_PORT}:${ADAPTER_PORT}`] : []),
       '-e', `MC_HEAP=${config.heap}`,
       '-v', `${instance}:${CONTAINER_DIR}`,
       config.dockerImage, `${CONTAINER_DIR}/start.sh`
@@ -234,5 +252,5 @@ export async function startServer ({ config, workDir, log = () => {}, signal }) 
     await stop()
     throw error
   }
-  return { command, stop, logFile }
+  return { command, stop, logFile, dir: instance }
 }

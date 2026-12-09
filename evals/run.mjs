@@ -5,20 +5,24 @@
 // README.md beside this file says how this image fills it.
 //
 // In order: start a private server and lay out the arena; the pilot joins;
-// the invite command asks the cogent to come; the four tasks; stop
-// everything; upload the files, results.json last.
+// the cogent is connected (the invite command asks it to come as a player,
+// or, in the helper suite, the pilot gets a helper and the gateway hands it
+// to the cogent); the tasks; stop everything; upload the files, results.json
+// last.
 import { randomBytes } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { CLAIM, HELPER, HELPER_COMMANDS, cogentReady, helperSaid, linkPilot, startGateway } from './helper.mjs'
 import { invitationText, startInvite } from './invite.mjs'
 import { joinPlayer, startRecording } from './players.mjs'
 import { createPresence, secondsOnServer } from './presence.mjs'
 import { trimRecording } from './recording.mjs'
 import { envNumber, serverConfig, startServer } from './server.mjs'
 import {
-  ARENA, FLAT_CHECK, SUITE, TASKS, arenaCommands, checkJoin, createStop, instructionFor, isoSeconds,
-  parseTimeLimits, runCheck, runTask, skipped, stopText, withTimeLimits
+  ARENA, FLAT_CHECK, GROUND_Y, SUITE, SUITES, arenaCommands, checkHello, checkJoin, createStop, helperBody, instructionFor,
+  isoSeconds, parseTimeLimits, playerBody, runCheck, runTask, skipped, stopText, withTimeLimits
 } from './tasks.mjs'
 import { jsonText, parseUploads, uploadFiles } from './uploads.mjs'
 import { settledWithin, sleep } from './wait.mjs'
@@ -53,11 +57,14 @@ const record = (result) => {
   log(`task ${result.id}: ${result.status} (${result.detail})`)
 }
 
-let tasks = TASKS
+// An unknown suite is refused in readConfig. Its results still list the default suite's tasks.
+const helperSuite = results.suite === 'helper'
+let tasks = SUITES[results.suite] ?? SUITES[SUITE]
 let stop = createStop()
 let server = null
 let pilot = null
 let invite = null
+let gateway = null
 let recording = null
 let cogent = null
 
@@ -75,7 +82,7 @@ function readConfig () {
     }
   }
   for (const name of ['EVAL_ID', 'COGENT_CREDENTIAL', 'EVAL_PUBLIC_HOST']) if (!env[name]) problems.push(`${name} is not set`)
-  if (results.suite !== SUITE) problems.push(`this image has no suite "${results.suite}": its only suite is ${SUITE}`)
+  if (!SUITES[results.suite]) problems.push(`this image has no suite "${results.suite}": its suites are ${Object.keys(SUITES).join(' and ')}`)
   let deadlineMs = null
   if (env.EVAL_DEADLINE) {
     deadlineMs = Date.parse(env.EVAL_DEADLINE)
@@ -89,10 +96,12 @@ function readConfig () {
     address: `${env.EVAL_PUBLIC_HOST}:${number('EVAL_PUBLIC_PORT', 443)}`,
     inviteCommand: env.EVAL_INVITE_CMD || 'softmax-invite',
     inviteTimeoutSeconds: number('EVAL_INVITE_TIMEOUT_SECONDS', 180),
+    gatewayPort: number('EVAL_GATEWAY_PORT', 25681),
+    softmaxApi: env.SOFTMAX_API || null,
     workDir: env.EVAL_WORK_DIR || path.join(os.tmpdir(), 'minecraft-api-eval')
   }
   try {
-    tasks = withTimeLimits(parseTimeLimits(env.EVAL_TASK_SECONDS))
+    tasks = withTimeLimits(parseTimeLimits(env.EVAL_TASK_SECONDS), tasks)
     config.server = serverConfig(env)
   } catch (error) {
     problems.push(error.message)
@@ -103,7 +112,7 @@ function readConfig () {
 
 /** Everything up to the last task. A throw from here is the top-level error: the suite could not run. */
 async function runSuite (config) {
-  server = await startServer({ config: config.server, workDir: config.workDir, log, signal: stop.signal })
+  server = await startServer({ config: config.server, workDir: config.workDir, helper: helperSuite, log, signal: stop.signal })
   const commands = [...arenaCommands(), FLAT_CHECK]
   const replies = await server.command(...commands)
   event('arena', { commands: commands.map((command, index) => ({ command, reply: replies[index] })) })
@@ -114,13 +123,18 @@ async function runSuite (config) {
   if (!/^Test passed/.test(replies.at(-1))) throw new Error('the world is not flat where the arena goes')
   log('the server is up and the arena is laid out')
 
+  const lines = new EventEmitter()
   pilot = await joinPlayer({
     port: config.server.mcPort,
     username: PILOT,
     password: randomBytes(12).toString('hex'),
     record: true,
     // Everything the server sends the pilot that is not a player's chat.
-    onLine: (text, position) => { if (position !== 'chat' && text.trim()) event('server', { text }) }
+    onLine: (text, position) => {
+      if (position === 'chat' || !text.trim()) return
+      event('server', { text })
+      lines.emit('line', text)
+    }
   })
   pilot.on('error', (error) => log(`the pilot's client: ${message(error)}`))
   // Without the pilot nothing can be said or heard, so no check counts.
@@ -142,7 +156,8 @@ async function runSuite (config) {
   // player is known, any player but the pilot counts. With the pilot lost
   // nothing is heard of joins and leaves, and nothing is said.
   const timed = (result, taskStartedAt) => {
-    if (pilotLost) return result
+    // A helper is the server's own and never leaves it.
+    if (pilotLost || helperSuite) return result
     const seconds = secondsOnServer(presence.stays(cogent ?? undefined), taskStartedAt, Date.now())
     return { ...result, metrics: { ...result.metrics, seconds_on_server: seconds } }
   }
@@ -154,38 +169,6 @@ async function runSuite (config) {
   }
   pilot.on('chat', heard('chat'))
   pilot.on('whisper', heard('whisper'))
-  // The pilot stands back from the spawn point and faces the arena. It stays there.
-  const { x, y, z, yaw, pitch } = ARENA.pilot
-  await server.command(`tp ${PILOT} ${x} ${y} ${z} ${yaw} ${pitch}`)
-  await sleep(1000)
-  log(`the pilot joined as ${PILOT}`)
-
-  if (stop.reason) throw new Error(`${stopText(stop.reason)} before the cogent was invited`)
-  // The invitation is join's instruction. A throw here (the command failed,
-  // or the eval was stopped first) means the cogent was never told.
-  const join = tasks[0]
-  const invitation = invitationText({ address: config.address, pilotName: PILOT })
-  event('invite', { invitation, address: config.address })
-  invite = await startInvite({
-    command: config.inviteCommand,
-    env,
-    credential: env.COGENT_CREDENTIAL,
-    address: config.address,
-    pilotName: PILOT,
-    message: invitation,
-    timeoutSeconds: config.inviteTimeoutSeconds,
-    signal: stop.signal,
-    onStderr: (line) => { log(`invite: ${line}`); event('invite', { stderr: line }) },
-    redact,
-    log
-  })
-  // join's limit counts from here: the cogent's workspace has the message.
-  const joinStartedAt = Date.now()
-  event('task_start', { task: join.id, invitation })
-  log(`task ${join.id}: started`)
-  event('invite', { workspace_id: invite.workspaceId ?? null })
-  log(`the invitation was accepted${invite.workspaceId ? ` by workspace ${invite.workspaceId}` : ''}`)
-
   const runOne = (task, check, startedAt) => runTask({
     id: task.id,
     limitSeconds: task.limitSeconds,
@@ -198,12 +181,114 @@ async function runSuite (config) {
     startedAt,
     onReading: (reading) => event('check', { task: task.id, pass: reading.pass, detail: reading.detail })
   })
-  record(timed(await runOne(join, async () => {
-    const reading = await checkJoin({ command: server.command, pilotName: PILOT, spoken })
-    cogent = reading.cogent ?? null
-    return reading
-  }, joinStartedAt), joinStartedAt))
-  if (!cogent) return
+  // The pilot stands back from the spawn point and faces the arena. It stays there.
+  const standBack = async () => {
+    const { x, y, z, yaw, pitch } = ARENA.pilot
+    await server.command(`tp ${PILOT} ${x} ${y} ${z} ${yaw} ${pitch}`)
+    await sleep(1000)
+  }
+  const join = tasks[0]
+  // The cogent's body, once `join` has passed: what the later checks read.
+  let body = null
+
+  if (helperSuite) {
+    // The pilot gets a helper as a person does: three commands, typed where
+    // the plot should be. Then it stands back.
+    await server.command(`tp ${PILOT} ${CLAIM.x} ${GROUND_Y} ${CLAIM.z}`)
+    await sleep(1000)
+    for (const { say, hears } of HELPER_COMMANDS) {
+      const answered = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { lines.off('line', onLine); reject(new Error(`the server did not answer "${say}"`)) }, 15000)
+        const onLine = (text) => {
+          if (!hears.test(text)) return
+          clearTimeout(timer)
+          lines.off('line', onLine)
+          resolve()
+        }
+        lines.on('line', onLine)
+      })
+      pilot.chat(say)
+      await answered
+    }
+    // The server shows a cogent's own words only to a player an operator has
+    // marked an adult. Anyone else gets one of a few fixed sentences.
+    const [marked] = await server.command(`helper class ${PILOT} adult`)
+    event('helper', { name: HELPER, claim: CLAIM, class: marked })
+    await standBack()
+    log(`the pilot joined as ${PILOT} and has the helper ${HELPER}`)
+
+    if (stop.reason) throw new Error(`${stopText(stop.reason)} before the cogent had the helper`)
+    // A throw from here to the first task means the cogent never had the
+    // helper: the gateway did not start, Softmax refused the credential, or
+    // the cogent's workspace did not come up.
+    gateway = await startGateway({
+      serverDir: server.dir,
+      workDir: config.workDir,
+      port: config.gatewayPort,
+      api: config.softmaxApi,
+      signal: stop.signal,
+      onLine: (line) => { log(`gateway: ${line.slice(0, 1000)}`); event('gateway', { line: line.slice(0, 1000) }) }
+    })
+    const giveUpAt = Date.now() + config.inviteTimeoutSeconds * 1000
+    const workspaceId = await linkPilot({ url: gateway.url, credential: env.COGENT_CREDENTIAL, player: PILOT, giveUpAt, signal: stop.signal })
+    event('link', { workspace_id: workspaceId ?? null })
+    await cogentReady({ url: gateway.url, player: PILOT, giveUpAt, signal: stop.signal })
+    log(`the cogent of workspace ${workspaceId} has the helper`)
+
+    // What the helper tells the pilot is the cogent's, but for one line the
+    // server says for it when nothing drives it.
+    const said = []
+    lines.on('line', (text) => {
+      const words = helperSaid(text)
+      if (words !== null && words !== 'resting while disconnected.') said.push(words)
+    })
+    const hello = instructionFor(join, HELPER)
+    event('task_start', { task: join.id, said: hello })
+    log(`task ${join.id}: started`)
+    const joinStartedAt = Date.now()
+    pilot.chat(hello)
+    const joined = await runOne(join, async () => checkHello({ helperName: HELPER, said }), joinStartedAt)
+    record(joined)
+    if (joined.status !== 'passed') return
+    cogent = HELPER
+    body = helperBody(HELPER)
+  } else {
+    await standBack()
+    log(`the pilot joined as ${PILOT}`)
+
+    if (stop.reason) throw new Error(`${stopText(stop.reason)} before the cogent was invited`)
+    // The invitation is join's instruction. A throw here (the command failed,
+    // or the eval was stopped first) means the cogent was never told.
+    const invitation = invitationText({ address: config.address, pilotName: PILOT })
+    event('invite', { invitation, address: config.address })
+    invite = await startInvite({
+      command: config.inviteCommand,
+      env,
+      credential: env.COGENT_CREDENTIAL,
+      address: config.address,
+      pilotName: PILOT,
+      message: invitation,
+      timeoutSeconds: config.inviteTimeoutSeconds,
+      signal: stop.signal,
+      onStderr: (line) => { log(`invite: ${line}`); event('invite', { stderr: line }) },
+      redact,
+      log
+    })
+    // join's limit counts from here: the cogent's workspace has the message.
+    const joinStartedAt = Date.now()
+    event('task_start', { task: join.id, invitation })
+    log(`task ${join.id}: started`)
+    event('invite', { workspace_id: invite.workspaceId ?? null })
+    log(`the invitation was accepted${invite.workspaceId ? ` by workspace ${invite.workspaceId}` : ''}`)
+
+    record(timed(await runOne(join, async () => {
+      const reading = await checkJoin({ command: server.command, pilotName: PILOT, spoken })
+      cogent = reading.cogent ?? null
+      return reading
+    }, joinStartedAt), joinStartedAt))
+    if (!cogent) return
+    body = playerBody(cogent)
+  }
 
   for (const task of tasks.slice(1)) {
     if (stop.reason) return
@@ -217,7 +302,7 @@ async function runSuite (config) {
       record(timed({ id: task.id, status: 'error', started_at: isoSeconds(taskStartedAt), ended_at: isoSeconds(Date.now()), detail: `the pilot could not say the task: ${message(error)}` }, taskStartedAt))
       continue
     }
-    record(timed(await runOne(task, () => runCheck(task, cogent, server.command), taskStartedAt), taskStartedAt))
+    record(timed(await runOne(task, () => runCheck(task, body, server.command), taskStartedAt), taskStartedAt))
   }
 }
 
@@ -246,19 +331,20 @@ async function main () {
   }
 
   // Every task has an entry. One that never started says why.
-  const joined = results.tasks.find((result) => result.id === TASKS[0].id)
+  const joined = results.tasks.find((result) => result.id === tasks[0].id)
   const why = results.error
     ? 'the suite could not run'
     : stop.reason
       ? stopText(stop.reason)
-      : joined?.status === 'timeout' ? 'the cogent never joined' : 'an earlier task ended the eval'
-  for (const task of TASKS) {
+      : joined?.status === 'timeout' ? (helperSuite ? 'the cogent never answered' : 'the cogent never joined') : 'an earlier task ended the eval'
+  for (const task of tasks) {
     if (!results.tasks.some((result) => result.id === task.id)) record(skipped(task.id, why))
   }
 
   // Stop everything. The recording is read once the pilot has left.
   if (pilot) await close('the pilot', () => pilot.quit('the eval is over'))
   if (invite) await close('the invite command', invite.stop)
+  if (gateway) await close('the gateway', gateway.stop)
   if (server) await close('the server', server.stop)
 
   const dir = path.join(config?.workDir ?? path.join(os.tmpdir(), 'minecraft-api-eval'), 'files')

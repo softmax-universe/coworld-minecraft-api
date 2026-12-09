@@ -31,7 +31,8 @@ RUN --mount=type=cache,target=/opt/cargo/registry \
 
 # The eval code's npm dependencies. They are plain JavaScript, so the
 # modules installed here run on the final image.
-FROM node:22-bookworm-slim AS node
+# Node.js 24: the CraftMax gateway's AIDE SDK needs it.
+FROM node:24-bookworm-slim AS node
 WORKDIR /app/evals
 COPY evals/package.json evals/package-lock.json ./
 RUN npm ci --omit=dev
@@ -43,11 +44,14 @@ RUN npm ci --omit=dev
 # ../server/authme-libraries.lock, and Paper's patch-only mode downloads and
 # patches the Minecraft server jar and exits. evals/dev/start-offline.sh
 # checks the result: it starts the server from this template with no network.
+# fetch-gateway.sh adds the CraftMax gateway, which the helper suite runs
+# beside the server: its code, the pinned craftmax source, and its npm packages.
 FROM amazoncorretto:25 AS template
-RUN dnf install -y tar gzip && dnf clean all
+RUN dnf install -y tar gzip nodejs24 nodejs24-npm && dnf clean all
 COPY server /src/server
 RUN /src/server/fetch.sh /opt/eval/template \
- && /src/server/fetch-libraries.sh /opt/eval/template
+ && /src/server/fetch-libraries.sh /opt/eval/template \
+ && /src/server/fetch-gateway.sh /opt/eval/template
 # The limit fails the build if the patching ever hangs; it takes about a minute.
 RUN cd /opt/eval/template \
  && timeout 600 java -Dpaperclip.patchonly=true -jar paper.jar \

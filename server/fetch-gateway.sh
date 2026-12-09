@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Install the CraftMax gateway (craftmax-gateway/gateway.mjs) into a server
 # directory, beside what fetch.sh put there. Needs Node.js 24 and npm. Used by
-# install.sh on the EC2 box and by local/Dockerfile. The eval image does not
-# run the gateway and does not call this.
+# install.sh on the EC2 box, by local/Dockerfile, and by the eval image, whose
+# helper suite runs the gateway beside its private server.
 #
 # Usage: fetch-gateway.sh <server-dir>
 set -euo pipefail

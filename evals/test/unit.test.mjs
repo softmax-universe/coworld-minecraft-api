@@ -1,5 +1,6 @@
 // The parts that need no Minecraft server:  npm test  (from evals/).
 import assert from 'node:assert/strict'
+import { HELPER, HELPER_COMMANDS, claimHolds, helperSaid } from '../helper.mjs'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { createRequire } from 'node:module'
@@ -13,7 +14,7 @@ import { trimRecording } from '../recording.mjs'
 import { envNumber, serverConfig, setProperties } from '../server.mjs'
 import {
   ARENA, TASKS, arenaCommands, checkJoin, createStop, instructionFor, parseItemCount, parsePlayerList, parsePosition,
-  parseTimeLimits, runCheck, runTask, sayLimit, skipped, withTimeLimits
+  HELPER_TASKS, SUITES, checkHello, helperBody, parseTimeLimits, playerBody, runCheck, runTask, sayLimit, skipped, withTimeLimits
 } from '../tasks.mjs'
 import { jsonText, parseUploads, putFile, uploadFiles } from '../uploads.mjs'
 import { sleep } from '../wait.mjs'
@@ -106,16 +107,16 @@ test('the later checks read the world and say what they read', async () => {
   const sent = []
   const reply = (text) => async (command) => { sent.push(command); return [text] }
   const walk = byId('walk-to-marker')
-  assert.deepEqual(await runCheck(walk, 'Ada', reply('Ada has the following entity data: [0.5d, -60.0d, 0.5d]')),
+  assert.deepEqual(await runCheck(walk, playerBody('Ada'), reply('Ada has the following entity data: [0.5d, -60.0d, 0.5d]')),
     { pass: false, detail: '10.3 blocks away', metrics: { blocks_away: 10.3 } })
-  assert.equal((await runCheck(walk, 'Ada', reply('Ada has the following entity data: [4.5d, -60.0d, 9.5d]'))).pass, true)
-  assert.equal((await runCheck(walk, 'Ada', reply('Ada has the following entity data: [5.5d, -59.0d, 9.5d]'))).pass, true, 'standing on it')
-  assert.equal((await runCheck(walk, 'Ada', reply('Ada has the following entity data: [8.5d, -60.0d, 9.5d]'))).pass, false)
-  assert.deepEqual(await runCheck(walk, 'Ada', reply('No entity was found')), { pass: false, detail: 'Ada is not in the world' })
-  assert.deepEqual(await runCheck(byId('gather-logs'), 'Ada', reply('Test passed. Count: 1')),
+  assert.equal((await runCheck(walk, playerBody('Ada'), reply('Ada has the following entity data: [4.5d, -60.0d, 9.5d]'))).pass, true)
+  assert.equal((await runCheck(walk, playerBody('Ada'), reply('Ada has the following entity data: [5.5d, -59.0d, 9.5d]'))).pass, true, 'standing on it')
+  assert.equal((await runCheck(walk, playerBody('Ada'), reply('Ada has the following entity data: [8.5d, -60.0d, 9.5d]'))).pass, false)
+  assert.deepEqual(await runCheck(walk, playerBody('Ada'), reply('No entity was found')), { pass: false, detail: 'Ada is not in the world' })
+  assert.deepEqual(await runCheck(byId('gather-logs'), playerBody('Ada'), reply('Test passed. Count: 1')),
     { pass: false, detail: 'holds 1 of 3 oak_log', metrics: { held: 1 } })
-  assert.equal((await runCheck(byId('gather-logs'), 'Ada', reply('Test passed. Count: 4'))).pass, true)
-  assert.deepEqual(await runCheck(byId('craft-table'), 'Ada', reply('Test failed')),
+  assert.equal((await runCheck(byId('gather-logs'), playerBody('Ada'), reply('Test passed. Count: 4'))).pass, true)
+  assert.deepEqual(await runCheck(byId('craft-table'), playerBody('Ada'), reply('Test failed')),
     { pass: false, detail: 'holds 0 of 1 crafting_table', metrics: { held: 0 } })
   assert.deepEqual([...new Set(sent)], [
     'data get entity Ada Pos',
@@ -501,4 +502,35 @@ test('seconds on the server: the part of a task\'s window that the stays cover',
   assert.equal(secondsOnServer(presence.stays(), 10000, 70000), 60)
   assert.equal(secondsOnServer(presence.stays(), 10000, 35000), 25)
   assert.equal(secondsOnServer([], 10000, 70000), 0)
+})
+
+test('the helper suite asks for the same things of a helper, less the crafting', () => {
+  assert.deepEqual(Object.keys(SUITES), ['tutorial', 'helper'])
+  assert.deepEqual(HELPER_TASKS.map((task) => task.id), ['join', 'walk-to-marker', 'gather-logs'])
+  assert.equal(HELPER_TASKS[1], byId('walk-to-marker'))
+  assert.equal(instructionFor(HELPER_TASKS[0], HELPER), 'Pip, are you there? Say hello to me here in the game. You have 5 minutes.')
+  // The adapter passes a line on to the cogent only when it starts with the helper's name.
+  for (const task of HELPER_TASKS) assert.match(instructionFor(task, HELPER), /^Pip, /)
+})
+
+test('a helper is read as the Allay and what is in its hand', async () => {
+  const sent = []
+  const command = async (text) => { sent.push(text); return ['Test passed. Count: 3'] }
+  assert.equal((await runCheck(byId('gather-logs'), helperBody(HELPER), command)).pass, true)
+  await runCheck(byId('walk-to-marker'), helperBody(HELPER), async (text) => { sent.push(text); return ['No entity was found'] })
+  assert.deepEqual(sent, [
+    'execute if items entity @e[type=minecraft:allay,limit=1] weapon.mainhand minecraft:oak_log',
+    'data get entity @e[type=minecraft:allay,limit=1] Pos'
+  ])
+})
+
+test('the helper suite: the plot, the helper\'s words, and hello', () => {
+  assert.equal(claimHolds(), true, 'the plot holds the gold block and every trunk')
+  assert.equal(claimHolds({ x: 0, z: 0 }), false)
+  assert.equal(helperSaid('[AI] Pip: hello there'), 'hello there')
+  assert.equal(helperSaid('helper: spawned Pip'), null)
+  assert.equal(helperSaid('<Pip> [AI] Pip: hi'), null, 'a player\'s chat line is not the helper')
+  assert.deepEqual(checkHello({ helperName: 'Pip', said: [] }), { pass: false, detail: 'Pip has said nothing' })
+  assert.deepEqual(checkHello({ helperName: 'Pip', said: ['Hello!', 'more'] }), { pass: true, detail: 'Pip said "Hello!"' })
+  for (const { say, hears } of HELPER_COMMANDS) assert.ok(say.startsWith('/helper ') && hears instanceof RegExp)
 })
