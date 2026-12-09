@@ -10,7 +10,6 @@ Minecraft version, the login rules, and the world rules.
   operator marked them an adult. An operator can still hold a player to the
   fixed sentences with `helper class <player> minor`. A reply is shown up to
   300 characters (it was 120), cut at the end of a sentence.
-
 - A CraftMax helper may now fly anywhere while its owner is in the game. It
   was held to 16 blocks past the owner's plot. After the owner leaves it still
   stays inside the plot, and it still changes blocks only inside the plot.
