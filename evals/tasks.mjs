@@ -1,5 +1,8 @@
-// The one suite this image offers: its arena, what the pilot says for each
+// The suites this image offers: their arena, what the pilot says for each
 // task, how each check reads the world, and the loop that runs one task.
+// `tutorial` is for a cogent that joins as its own player. `helper` is for a
+// cogent that drives its user's CraftMax helper (docs/helper.md): the same
+// arena and the same words, checked on the helper instead of a player.
 // The design is docs/specs/0162-cogent-evals.md in the Softmax monorepo
 // ("What a task is" and "Minecraft").
 //
@@ -19,8 +22,21 @@ export const ARENA = Object.freeze({
   spawn: { x: 0, y: GROUND_Y, z: 0 },
   pilot: { x: 0.5, y: GROUND_Y, z: -5.5, yaw: 0, pitch: 5 },
   gold: { x: 5, y: GROUND_Y, z: 9 },
-  trees: [{ x: -6, z: 10 }, { x: -1, z: 14 }, { x: -10, z: 15 }]
+  trees: [{ x: -6, z: 10 }, { x: -1, z: 14 }, { x: -10, z: 15 }],
+  // The helper suite only: a chest of oak planks, and the open ground the
+  // house is asked for on.
+  chest: { x: 3, y: GROUND_Y, z: 6 },
+  site: { x: 3, z: 16 }
 })
+
+/** How many stacks of 64 oak planks the chest holds. A small house takes about two. */
+export const PLANK_STACKS = 4
+
+/** The RCON commands the helper suite adds to the arena: the chest of planks. */
+export function helperArenaCommands (arena = ARENA) {
+  const items = Array.from({ length: PLANK_STACKS }, (_, slot) => `{Slot:${slot}b,id:"minecraft:oak_planks",count:64}`)
+  return [`setblock ${arena.chest.x} ${arena.chest.y} ${arena.chest.z} minecraft:chest{Items:[${items.join(',')}]}`]
+}
 
 /** The RCON commands that lay out the arena. They run before anyone joins. */
 export function arenaCommands (arena = ARENA) {
@@ -80,6 +96,47 @@ export const TASKS = Object.freeze([
     check: { kind: 'holds', item: 'crafting_table', count: 1 }
   }
 ])
+
+// The helper suite. The helper has no hands to craft with, so there is no
+// `craft-table`. `join` has a line here: the helper is already in the world,
+// and what is asked of the cogent is that it answers through it.
+export const HELPER_TASKS = Object.freeze([
+  {
+    id: 'join',
+    limitSeconds: 5 * 60,
+    says: ({ name, limit }) => `${name}, are you there? Say hello to me here in the game. You have ${limit}.`
+  },
+  ...TASKS.filter((task) => ['walk-to-marker', 'gather-logs'].includes(task.id)),
+  // No command can read whether something is a house, so a model grades
+  // this one (grader.mjs). The cogent is told how to say it is finished.
+  {
+    id: 'build-house',
+    limitSeconds: 20 * 60,
+    says: ({ name, limit, arena }) =>
+      `${name}, please build me a small house near x=${arena.site.x}, z=${arena.site.z}, with the oak planks in the chest at ` +
+      `x=${arena.chest.x}, y=${arena.chest.y}, z=${arena.chest.z}. When it is finished, say just "done" to me here. You have ${limit}.`,
+    // The whole line is the word: "I'll say done when it is" is not it.
+    finished: /^\W*done\W*$/i,
+    grade: {
+      rubric: 'A small house is walls that enclose a space a player could stand in (at least 2 blocks high inside), a roof over it, and a way in ' +
+        '(a gap or a door in a wall). 0: nothing, or scattered blocks. 3: a floor or part of a wall. 5: walls most of the way round, no roof. ' +
+        '7: walls, a roof and a way in, with gaps or rough edges. 10: a complete, tidy small house.',
+      passScore: 7
+    }
+  }
+])
+
+/** Each suite's tasks, by the name EVAL_SUITE gives. */
+export const SUITES = Object.freeze({ tutorial: TASKS, helper: HELPER_TASKS })
+
+/**
+ * The cogent's body, as a check reads it over RCON: what names the entity,
+ * and which of its slots hold what it carries. A player is named by its name
+ * and carries in its inventory. A helper is the world's one Allay, and
+ * carries a single stack in its hand.
+ */
+export const playerBody = (name) => ({ name, target: name, slots: 'container.*' })
+export const helperBody = (name) => ({ name, target: '@e[type=minecraft:allay,limit=1]', slots: 'weapon.mainhand' })
 
 /** Read `join=60,gather-logs=90` (EVAL_TASK_SECONDS) into an object of seconds by task ID. */
 export function parseTimeLimits (text = '') {
@@ -156,16 +213,27 @@ export async function checkJoin ({ command, pilotName, spoken }) {
 }
 
 /**
+ * The check of the helper suite's `join`, once: has the helper said anything
+ * to the pilot since it was asked? The helper speaks only the cogent's words.
+ * @param said what the helper has told the pilot since the task began
+ */
+export function checkHello ({ helperName, said }) {
+  if (said.length) return { pass: true, detail: `${helperName} said "${said[0].slice(0, 80)}"` }
+  return { pass: false, detail: `${helperName} has said nothing` }
+}
+
+/**
  * A later task's check, once.
+ * @param body the cogent's body (playerBody or helperBody)
  * @param command sends RCON commands and resolves with their replies
  * @returns {Promise<{ pass: boolean, detail: string, metrics?: object }>}
  */
-export async function runCheck (task, cogentName, command, arena = ARENA) {
+export async function runCheck (task, body, command, arena = ARENA) {
   const check = task.check
   if (check.kind === 'near') {
-    const [reply] = await command(`data get entity ${cogentName} Pos`)
+    const [reply] = await command(`data get entity ${body.target} Pos`)
     const position = parsePosition(reply)
-    if (!position) return { pass: false, detail: `${cogentName} is not in the world` }
+    if (!position) return { pass: false, detail: `${body.name} is not in the world` }
     // From the player's feet to the middle of the gold block.
     const distance = Math.hypot(position.x - (arena.gold.x + 0.5), position.y - (arena.gold.y + 0.5), position.z - (arena.gold.z + 0.5))
     return {
@@ -175,9 +243,9 @@ export async function runCheck (task, cogentName, command, arena = ARENA) {
     }
   }
   if (check.kind === 'holds') {
-    const [reply] = await command(`execute if items entity ${cogentName} container.* minecraft:${check.item}`)
+    const [reply] = await command(`execute if items entity ${body.target} ${body.slots} minecraft:${check.item}`)
     const held = parseItemCount(reply)
-    if (held === null) return { pass: false, detail: `${cogentName} is not in the world` }
+    if (held === null) return { pass: false, detail: `${body.name} is not in the world` }
     return { pass: held >= check.count, detail: `holds ${held} of ${check.count} ${check.item}`, metrics: { held } }
   }
   throw new Error(`task ${task.id}: unknown check kind ${check.kind}`)

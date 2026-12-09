@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const mineflayer = require('mineflayer')
+const { Vec3 } = require('vec3')
 const { viewerConnector } = require('mcraft-fun-mineflayer')
 
 // The recorder passes on a fixed list of the server's packets, and the list
@@ -104,6 +105,18 @@ export function joinPlayer ({ host = '127.0.0.1', port, username, password, onLi
       reject(new Error(`${username} was disconnected before it logged in: ${reason}`))
     })
   })
+}
+
+/**
+ * The name of the block at a place, as this bot's client has the world.
+ * Throws for a place the server has not sent it.
+ */
+export function blockReader (bot) {
+  return (x, y, z) => {
+    const block = bot.blockAt(new Vec3(x, y, z))
+    if (!block) throw new Error(`the pilot's client has no block at ${x} ${y} ${z}`)
+    return block.name
+  }
 }
 
 /**

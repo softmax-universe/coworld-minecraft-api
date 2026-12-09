@@ -326,10 +326,11 @@ export class Gateway {
 /** Asks Softmax whose credential this is and which workspace is theirs. */
 export async function softmaxAccount(api, token, fetcher = fetch) {
   const get = async (route) => {
+    // Softmax not answering at all is the same to the caller as its answering badly.
     const response = await fetcher(`${api.replace(/\/$/, '')}${route}`, {
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(15_000),
-    })
+    }).catch(() => { throw refusal('softmax_unavailable') })
     if (response.status === 401 || response.status === 403) throw refusal('invalid_token')
     if (!response.ok) throw refusal('softmax_unavailable')
     return response.json()

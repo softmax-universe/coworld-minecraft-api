@@ -10,7 +10,7 @@
     "test:e2e": "node --test test/e2e.test.mjs"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "dependencies": {
     "mcraft-fun-mineflayer": "0.1.23",
