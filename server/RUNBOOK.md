@@ -129,11 +129,13 @@ that side speaks no Minecraft protocol and needs no game client.
   (`away-work` in `server/config/plugins/CraftmaxAdapter/config.yml`; the
   adapter's own defaults are 15 minutes and 100 actions). The helper only
   changes blocks inside its owner's claim, away or not.
-- **Where a helper may go.** While its owner is in the game, anywhere
-  (`roam-margin` in the same file; the adapter's default is 16 blocks past
-  the plot). Once the owner has left, only inside the 16 x 16 plot: the
-  adapter has no setting for that, and refuses a move past it with
-  `not_in_claim`, "outside roam area".
+- **Where a helper may go and build.** Anywhere, with its owner in the game
+  or not: `enforce-claims: false` in the same file. The adapter's default
+  holds a helper to its owner's 16 x 16 plot. `optional-acts` in that file
+  turns on crafting, smelting, collecting, farming and area jobs, which the
+  adapter ships off. Without `creative-helper` a helper breaks only a short
+  list of blocks (dirt, stone, logs, planks and a few more) and refuses the
+  rest as `unbreakable`.
 - **Stop every helper at once:** `sudo mc-rcon "helper kill all"`, and
   `sudo mc-rcon "helper release all"` to allow them again.
 - **Version:** the jar is built for Paper 1.21.8. v0.1.0 was run on a local

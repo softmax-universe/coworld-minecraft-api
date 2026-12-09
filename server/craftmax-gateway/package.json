@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Lets each player's cogent drive that player's CraftMax helper. Holds each connection with the AIDE SDK; ajv and ws are what softmax-universe/craftmax's connector needs.",
+  "description": "Lets each player's cogent drive that player's CraftMax helper. Holds each connection with the AIDE SDK; ajv, minecraft-data and ws are what softmax-universe/craftmax's connector needs.",
   "engines": {
     "node": ">=24"
   },
@@ -13,6 +13,7 @@
   "dependencies": {
     "@softmax-universe/aide": "https://github.com/softmax-universe/aide-sdk/releases/download/v0.6.0/softmax-universe-aide-0.6.0.tgz",
     "ajv": "8.20.0",
+    "minecraft-data": "3.119.0",
     "ws": "8.23.1"
   }
 }

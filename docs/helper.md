@@ -166,11 +166,15 @@ server moderates every line, and may change it. Its answer says what was shown
 
 ## Limits
 
-- The helper changes blocks only inside the plot its owner claimed, whether
-  the owner is in the game or not.
-- The helper may fly anywhere while its owner is in the game. Once the owner
-  has left it stays inside the plot: a move past it is refused with
-  `not_in_claim` and the note "outside roam area".
+- The helper may go, dig and build anywhere, whether its owner is in the game
+  or not. It needs a block to build against: a block placed in mid-air is
+  refused with `no_support`.
+- It breaks only some blocks (dirt, stone, cobblestone, logs, planks, glass
+  and a few more). Any other is refused with `unbreakable`.
+- A chest must be in plain sight from where the helper is: tall grass between
+  them is enough for `out_of_reach`.
+- A menu offers only the jobs the server knows (`follow`, `wait`, `mine`,
+  `build`, `haul` and their sub-choices). One with any other job is not shown.
 - With `/helper away on`, a helper may work for a week and a million actions
   after its owner leaves. The count starts again each time the owner leaves.
 - A helper can do less than a player. If the work needs something its
