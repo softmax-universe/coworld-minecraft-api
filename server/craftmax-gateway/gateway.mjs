@@ -230,6 +230,12 @@ export class Gateway {
     const bridge = this.makeBridge({ connector: view, workspace: link.workspace, token: link.token, chatBody: body, chatOwner: owner })
     bridge.on('status', (status) => {
       this.log(`${link.player}: ${status.state}`)
+      // Something the player said to their helper did not reach their cogent.
+      const running = this.bridges.get(player)
+      if (status.state === 'chat-not-delivered' && running?.bridge === bridge) {
+        running.undelivered += 1
+        running.undeliveredCode = typeof status.code === 'string' ? status.code : null
+      }
       // Softmax refused the credential. Trying again cannot help; the player's
       // client sends a fresh one the next time they join.
       if (status.state === 'refused' && this.bridges.get(player)?.bridge === bridge) {
@@ -240,7 +246,7 @@ export class Gateway {
     // How a reply to the player ended, never what it said.
     bridge.on('chat-result', (outcome) => this.log(`${link.player}: reply to the player: ${outcome?.source} ${outcome?.result?.status} ${outcome?.result?.code}`))
     this.views.set(owner, view)
-    this.bridges.set(player, { bridge, view, owner, body, token: link.token, workspace: link.workspace })
+    this.bridges.set(player, { bridge, view, owner, body, token: link.token, workspace: link.workspace, undelivered: 0, undeliveredCode: null })
     this.log(`${link.player}: connecting their helper to workspace ${link.workspace}`)
     bridge.start()
   }
@@ -280,9 +286,29 @@ export class Gateway {
       },
     }
   }
-  /** What a client needs to know before it links: no credential is asked for. */
+  /**
+   * What a player's client shows them, asked for with no credential: whether
+   * they are linked and have a helper, and, once the helper is connected to
+   * their workspace, whether their cogent is there.
+   *
+   * `cogent` is `ready` when the cogent has the helper, `away` when Softmax
+   * says the cogent is not there (asleep, paused or stopped: it does not say
+   * which), and `connecting` in between. What the player says to the helper
+   * reaches the cogent only while it is `ready`. `undelivered` counts what
+   * was sent and refused since the connection began, with the last refusal's
+   * code.
+   */
   playerStatus(player) {
-    return { linked: Boolean(this.links.get(player)?.token), helper: this.#helper(ownerId(this.playerKey, player)) !== null }
+    const status = { linked: Boolean(this.links.get(player)?.token), helper: this.#helper(ownerId(this.playerKey, player)) !== null }
+    const running = this.bridges.get(player.toLowerCase())
+    if (!running) return status
+    const { bridge } = running
+    return {
+      ...status,
+      cogent: bridge.ready ? 'ready' : bridge.present === false ? 'away' : 'connecting',
+      undelivered: running.undelivered,
+      ...(running.undeliveredCode ? { undelivered_code: running.undeliveredCode } : {}),
+    }
   }
   status() {
     return { adapter_connected: this.connector.health().some((server) => server.ready), helpers: this.owners.size, links: this.links.all().length, connected: this.bridges.size }

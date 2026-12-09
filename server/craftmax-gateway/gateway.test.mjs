@@ -112,7 +112,15 @@ test('a credential Softmax refuses is forgotten, and the name stays taken', () =
   const { connector, links, bridges, gateway } = fixture()
   links.put({ player: 'Ada', account: 'ada@x', workspace: 'ws_a', token: 't1' })
   connector.appear('h_ada', 'Ada')
-  assert.deepEqual(gateway.playerStatus('Ada'), { linked: true, helper: true })
+  // Until the cogent answers, it is not known to be there.
+  assert.deepEqual(gateway.playerStatus('Ada'), { linked: true, helper: true, cogent: 'connecting', undelivered: 0 })
+  bridges[0].present = false
+  assert.equal(gateway.playerStatus('ada').cogent, 'away')
+  Object.assign(bridges[0], { present: true, ready: true })
+  assert.equal(gateway.playerStatus('Ada').cogent, 'ready')
+  // What she said to her helper and the cogent did not take is counted.
+  bridges[0].emit('status', { state: 'chat-not-delivered', code: 'inference_unavailable' })
+  assert.deepEqual(gateway.playerStatus('Ada'), { linked: true, helper: true, cogent: 'ready', undelivered: 1, undelivered_code: 'inference_unavailable' })
   bridges[0].emit('status', { state: 'refused' })
   assert.equal(bridges[0].started, false)
   assert.equal(links.get('Ada').token, null)
