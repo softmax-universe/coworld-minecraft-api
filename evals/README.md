@@ -145,9 +145,11 @@ finished, and nothing else rides on what it says.
   | `EVAL_GRADER_MODEL` | The model's name there. Default `anthropic/claude-opus-5.5` |
 
   With no key the task is `error` ("the eval was given no key to grade
-  with"), as it is when the API or the model's answer fails. **The platform
-  does not give an eval a key yet**: the contract in the spec has no such
-  variable, so on Softmax today this task is always `error`.
+  with"), as it is when the API or the model's answer fails. The platform
+  gives each eval a key of its own with a small spending limit, and the API
+  that takes it, and deletes the key when the eval is cleaned up
+  (softmax-universe/softmax#33479). A deployment that cannot mint one starts
+  the eval without them.
 
 The top-level `error` is set, and every task is `skipped`, when the server
 does not answer a `/helper` command, the gateway does not start, Softmax
