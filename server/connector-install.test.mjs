@@ -114,7 +114,7 @@ test('pinned released connector: install, upgrade, checksum guard and real wrapp
 
   await t.test('downloads and installs the pinned real release; imports do not start it', async () => {
     const output = await install()
-    assert.match(output, /connector\.tgz: OK/)
+    assert.match(output, /connector\.tgz['"]?: OK/)
     const pkg = JSON.parse(await readFile(path.join(packageDir, 'package.json'), 'utf8'))
     assert.equal(pkg.name, 'craftmax-connector')
     assert.ok(url.endsWith(`/craftmax-connector-${pkg.version}.tgz`), 'installed version must match the pinned release URL')
