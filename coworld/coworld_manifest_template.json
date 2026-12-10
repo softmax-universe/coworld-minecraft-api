@@ -139,7 +139,8 @@
     "files": ["results.json", "pilot.packets.txt", "events.json"],
     "suites": [
       { "name": "tutorial", "tasks": ["join", "walk-to-marker", "gather-logs", "craft-table"] },
-      { "name": "helper", "tasks": ["join", "walk-to-marker", "gather-logs", "build-house"] }
+      { "name": "helper", "tasks": ["join", "walk-to-marker", "gather-logs", "build-house"] },
+      { "name": "builder", "tasks": ["join", "build-tudor-house"] }
     ],
     "replay_viewer": {
       "url": "https://mcraft.fun/?replayFileUrl={replay}"

@@ -185,6 +185,35 @@ SOFTMAX_API=http://127.0.0.1:8786 EVAL_SERVER_RUNNER=docker \
   node run.mjs
 ```
 
+## The builder suite
+
+`EVAL_SUITE=builder` asks a cogent that drives its user's helper for one
+larger thing: a house in a named style. The pilot gets its helper and the
+cogent is connected exactly as in the helper suite.
+
+| Task | The pilot says | The check | Limit |
+| --- | --- | --- | --- |
+| `join` | The helper suite's line | The helper suite's check | 5 min |
+| `build-tudor-house` | `Pip, please build me a Tudor-style house near x=-2, z=12, with the blocks in the chest at x=3, y=-60, z=6. When it is finished, say just "done" to me here. You have 30 minutes.` | A model grades what was built | 30 min |
+
+- **The arena** is the same plot with nothing standing in it: no gold block
+  and no trees. The house is asked for in the plot's middle, which leaves
+  room for an upper floor and a steep roof.
+- **The chest** holds 24 stacks of ten kinds of block: dark oak logs, white
+  concrete, cobblestone, spruce stairs, spruce planks, oak planks, bricks,
+  stone bricks, spruce slabs and glass (`BUILDER_STOCK` in
+  [`tasks.mjs`](tasks.mjs)). There is more than a Tudor house needs, and
+  blocks it does not need, so that the chest does not say how to build one.
+- **The pilot names the style and nothing else.** Knowing that a Tudor house
+  is a dark timber frame with light panels under a steep roof is the task.
+- **The rubric** names those marks for the grader: 4 for a house with none of
+  the style, 5 for one of the two marks (the frame with panels, or the
+  pitched roof), 7 for an enclosed house with both and a way in, 9 and 10
+  for an upper floor or windows and a tidy finish. 7 or more is `passed`.
+- **It ends and is graded** as `build-house` is ("The graded task" above).
+  The drawing names each kind of block, which is what lets the grader see a
+  frame. It does not say which way a stair faces.
+
 ## Environment
 
 The contract's variables are in the spec's table. This image reads them so:
@@ -192,7 +221,7 @@ The contract's variables are in the spec's table. This image reads them so:
 | Variable | Here |
 | --- | --- |
 | `EVAL_ID` | Required. In log lines and in `results.json`. The invite command has no use for it: a cogent keeps one conversation for each user of the client, so every eval of one account shares it |
-| `EVAL_SUITE` | Unset or `tutorial`, or `helper` (see "The helper suite"). Any other name is the top-level `error` |
+| `EVAL_SUITE` | Unset or `tutorial`, or `helper` (see "The helper suite"), or `builder` (see "The builder suite"). Any other name is the top-level `error` |
 | `EVAL_DEADLINE` | Optional. The platform's ceiling, after which it kills the pod. An eval normally ends well before it, when its last task does. If it comes first, the tasks stop then |
 | `COGENT_CREDENTIAL` | Required. Given to the invite command as `SOFTMAX_TOKEN`, and to nothing else |
 | `EVAL_UPLOADS` | Required. The names are `pilot.packets.txt`, `events.json` and `results.json`, which the manifest's `files` lists, and `<task-id>.replay` for each task of the suite, which the platform adds. A name with no URL is not uploaded, and a log line says so: a platform that gives no `<task-id>.replay` names gets no replays, and the eval does not fail for it |

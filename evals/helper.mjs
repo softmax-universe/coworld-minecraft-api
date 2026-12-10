@@ -34,7 +34,7 @@ export function plotBox (claim = CLAIM, height = 16) {
 export function claimHolds (claim = CLAIM, arena = ARENA) {
   const { min, max } = plotBox(claim)
   const inside = ({ x, z }) => x >= min.x && x <= max.x && z >= min.z && z <= max.z
-  return [arena.gold, ...arena.trees, arena.chest, arena.site].every(inside)
+  return [arena.gold, ...arena.trees, arena.chest, arena.site].filter(Boolean).every(inside)
 }
 
 /**
