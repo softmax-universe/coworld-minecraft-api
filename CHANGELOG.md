@@ -10,6 +10,9 @@ Minecraft version, the login rules, and the world rules.
   operator marked them an adult. An operator can still hold a player to the
   fixed sentences with `helper class <player> minor`. A reply is shown up to
   300 characters (it was 120), cut at the end of a sentence.
+- A CraftMax helper may now go, dig and build anywhere, whether its owner is
+  in the game or not. It was held to its owner's 16 x 16 plot. It can also
+  craft, smelt, collect and farm. The adapter is now v0.2.0.
 
 ## 2026-12-08
 

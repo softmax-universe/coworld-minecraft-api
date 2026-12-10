@@ -19,3 +19,21 @@ server-name: minecraft-api
 away-work:
   minutes: 10080
   actions: 1000000
+# A helper goes, digs and builds wherever its cogent sends it, with its owner
+# in the game or not. The adapter's default (true) holds it to its owner's
+# plot: it may fly `roam-margin` blocks past the plot while the owner is in the
+# game, not at all once they have left, and it changes blocks only inside.
+enforce-claims: false
+# What a helper can do besides go, dig, place and use chests. The adapter
+# ships with all of these off.
+optional-acts:
+  clear_area: true
+  fill_area: true
+  blueprint: true
+  collect: true
+  torch: true
+  harvest: true
+  till_sow: true
+  explore: true
+  craft: true
+  smelt: true
