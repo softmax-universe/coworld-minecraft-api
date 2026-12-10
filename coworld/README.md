@@ -24,8 +24,6 @@ Scores say nothing about Minecraft skill.
 | `Dockerfile` | One image for both roles (game and player). |
 | `game/server.py` | The placeholder game. Synchronous `websockets` server. |
 | `player/player.py` | The bundled `info-reader` player. |
-| `replay_viewer/index.html` | The static replay viewer for the eval's replays: frames minecraft-web-client at https://mcraft.fun with the replay's address. |
-| `tools/build_replay_viewer.sh` | The hook `coworld build` runs to make the viewer bundle. |
 | `server.json` | Copy of the repository-root `server.json`, so the image build needs only this directory. Keep the two identical. |
 
 The player and global protocols are written inline in the manifest template (`game.protocols`).
@@ -41,9 +39,9 @@ image exits when its last task ends.
 - The section needs a `coworld` whose manifest schema has `cogent_eval`. `coworld` 0.1.69 does not: it refuses the
   template. Until a release has it, run the CLI from a checkout of the Softmax monorepo that does (see below).
 - `cogent_eval.suites` names each suite of the image and its tasks in order, the default first. A unit test of the
-  eval (`evals/test/unit.test.mjs`) holds it equal to the image's own lists. `cogent_eval.replay_viewer` names the
-  static bundle that plays one task's replay: `coworld build` runs `tools/build_replay_viewer.sh`, which copies
-  [`replay_viewer/index.html`](replay_viewer/index.html) to `dist/replay-viewer`. Both fields need a `coworld` with
+  eval (`evals/test/unit.test.mjs`) holds it equal to the image's own lists. `cogent_eval.replay_viewer.url` names
+  the page that plays one task's replay, minecraft-web-client at mcraft.fun; the platform frames it with the replay's
+  address in place of `{replay}`. Both fields need a `coworld` with
   softmax-universe/softmax#33482; one without it refuses the template, so no version can be uploaded until then.
 - `coworld build` builds the eval image itself, through `compose.yaml`, as `coworld-minecraft-api-eval`. It does not
   use an image built by hand as `minecraft-api-eval`, and the two do not share a name.

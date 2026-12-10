@@ -2,14 +2,12 @@
 import assert from 'node:assert/strict'
 import { builtSince, drawLayers, grade, parseGrade, readBox, runGradedTask } from '../grader.mjs'
 import { HELPER, HELPER_COMMANDS, claimHolds, helperSaid } from '../helper.mjs'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
 import { invitationText, startInvite } from '../invite.mjs'
 import { loginStep } from '../players.mjs'
 import { createPresence, secondsOnServer } from '../presence.mjs'
@@ -533,18 +531,10 @@ test('the manifest\'s suites are the image\'s, in order, with the default first'
   assert.deepEqual(declared.files, ['results.json', 'pilot.packets.txt', 'events.json'])
 })
 
-test('the manifest names a replay viewer bundle, and its build hook makes one', () => {
+test('the manifest names the page that plays a task\'s replay', () => {
   const { cogent_eval: declared } = JSON.parse(readFileSync(MANIFEST_URL, 'utf8'))
-  const out = path.join(mkdtempSync(path.join(os.tmpdir(), 'replay-viewer-')), declared.replay_viewer.bundle)
-  execFileSync(fileURLToPath(new URL('../../coworld/tools/build_replay_viewer.sh', import.meta.url)), [out])
-  assert.deepEqual(readdirSync(out), ['index.html'])
-  const page = readFileSync(path.join(out, 'index.html'), 'utf8')
-  // The contract: the replay's address from the fragment, then the query; and the messages to the page that frames it.
-  assert.match(page, /location\.hash\.slice\(1\)\)\.get\('replay'\)/)
-  assert.match(page, /location\.search\)\.get\('replay'\)/)
-  for (const type of ['loading', 'ready', 'error']) assert.ok(page.includes(`type: '${type}'`), `it posts ${type}`)
-  assert.match(page, /https:\/\/mcraft\.fun\//)
-  assert.match(page, /replayFileUrl=\$\{encodeURIComponent\(/)
+  // The platform frames this page, with {replay} replaced by the address of the chosen task's replay.
+  assert.deepEqual(declared.replay_viewer, { url: 'https://mcraft.fun/?replayFileUrl={replay}' })
 })
 
 test('seconds on the server: the part of a task\'s window that the stays cover', () => {

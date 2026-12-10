@@ -142,7 +142,7 @@
       { "name": "helper", "tasks": ["join", "walk-to-marker", "gather-logs", "build-house"] }
     ],
     "replay_viewer": {
-      "bundle": "replay-viewer"
+      "url": "https://mcraft.fun/?replayFileUrl={replay}"
     },
     "public_address": true
   }
