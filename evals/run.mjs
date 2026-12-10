@@ -22,7 +22,7 @@ import { createPresence, secondsOnServer } from './presence.mjs'
 import { taskMark, taskReplay, taskReplayName, trimRecording } from './recording.mjs'
 import { envNumber, serverConfig, startServer } from './server.mjs'
 import {
-  ARENA, FLAT_CHECK, GROUND_Y, SUITE, SUITES, arenaCommands, checkHello, checkJoin, createStop, helperArenaCommands, helperBody, instructionFor,
+  FLAT_CHECK, GROUND_Y, SUITE, SUITES, SUITE_SETUPS, arenaCommands, checkHello, checkJoin, createStop, helperArenaCommands, helperBody, instructionFor,
   isoSeconds, parseTimeLimits, playerBody, runCheck, runTask, skipped, stopText, withTimeLimits
 } from './tasks.mjs'
 import { jsonText, parseUploads, uploadFiles } from './uploads.mjs'
@@ -59,7 +59,9 @@ const record = (result) => {
 }
 
 // An unknown suite is refused in readConfig. Its results still list the default suite's tasks.
-const helperSuite = results.suite === 'helper'
+const { arena, stock } = SUITE_SETUPS[results.suite] ?? SUITE_SETUPS[SUITE]
+// A suite with a chest is one whose cogent drives the pilot's helper.
+const helperSuite = stock !== null
 let tasks = SUITES[results.suite] ?? SUITES[SUITE]
 let stop = createStop()
 let server = null
@@ -83,7 +85,7 @@ function readConfig () {
     }
   }
   for (const name of ['EVAL_ID', 'COGENT_CREDENTIAL', 'EVAL_PUBLIC_HOST']) if (!env[name]) problems.push(`${name} is not set`)
-  if (!SUITES[results.suite]) problems.push(`this image has no suite "${results.suite}": its suites are ${Object.keys(SUITES).join(' and ')}`)
+  if (!SUITES[results.suite]) problems.push(`this image has no suite "${results.suite}": its suites are ${Object.keys(SUITES).join(', ')}`)
   let deadlineMs = null
   if (env.EVAL_DEADLINE) {
     deadlineMs = Date.parse(env.EVAL_DEADLINE)
@@ -118,7 +120,7 @@ function readConfig () {
 /** Everything up to the last task. A throw from here is the top-level error: the suite could not run. */
 async function runSuite (config) {
   server = await startServer({ config: config.server, workDir: config.workDir, helper: helperSuite, log, signal: stop.signal })
-  const commands = [...arenaCommands(), ...(helperSuite ? helperArenaCommands() : []), FLAT_CHECK]
+  const commands = [...arenaCommands(arena), ...(helperSuite ? helperArenaCommands(arena, stock) : []), FLAT_CHECK]
   const replies = await server.command(...commands)
   event('arena', { commands: commands.map((command, index) => ({ command, reply: replies[index] })) })
   const refused = commands.findIndex((command, index) =>
@@ -188,7 +190,7 @@ async function runSuite (config) {
   })
   // The pilot stands back from the spawn point and faces the arena. It stays there.
   const standBack = async () => {
-    const { x, y, z, yaw, pitch } = ARENA.pilot
+    const { x, y, z, yaw, pitch } = arena.pilot
     await server.command(`tp ${PILOT} ${x} ${y} ${z} ${yaw} ${pitch}`)
     await sleep(1000)
   }
@@ -249,7 +251,7 @@ async function runSuite (config) {
       const words = helperSaid(text)
       if (words !== null && words !== 'resting while disconnected.') said.push(words)
     })
-    const hello = instructionFor(join, HELPER)
+    const hello = instructionFor(join, HELPER, arena)
     event('task_start', { task: join.id, said: hello })
     recording.note(taskMark(join.id))
     log(`task ${join.id}: started`)
@@ -301,7 +303,7 @@ async function runSuite (config) {
 
   for (const task of tasks.slice(1)) {
     if (stop.reason) return
-    const said = instructionFor(task, cogent)
+    const said = instructionFor(task, cogent, arena)
     event('task_start', { task: task.id, said })
     recording.note(taskMark(task.id))
     log(`task ${task.id}: started`)
@@ -317,7 +319,7 @@ async function runSuite (config) {
       continue
     }
     if (!task.grade) {
-      record(timed(await runOne(task, () => runCheck(task, body, server.command), taskStartedAt), taskStartedAt))
+      record(timed(await runOne(task, () => runCheck(task, body, server.command, arena), taskStartedAt), taskStartedAt))
       continue
     }
     record(await runGradedTask({

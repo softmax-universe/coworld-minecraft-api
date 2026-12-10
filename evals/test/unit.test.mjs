@@ -15,7 +15,7 @@ import { taskMark, taskReplay, taskReplayName, trimRecording } from '../recordin
 import { envNumber, serverConfig, setProperties } from '../server.mjs'
 import {
   ARENA, TASKS, helperArenaCommands, arenaCommands, checkJoin, createStop, instructionFor, parseItemCount, parsePlayerList, parsePosition,
-  HELPER_TASKS, SUITE, SUITES, checkHello, helperBody, parseTimeLimits, playerBody, runCheck, runTask, sayLimit, skipped, withTimeLimits
+  BUILDER_ARENA, BUILDER_STOCK, BUILDER_TASKS, HELPER_TASKS, SUITE, SUITES, SUITE_SETUPS, checkHello, helperBody, parseTimeLimits, playerBody, runCheck, runTask, sayLimit, skipped, withTimeLimits
 } from '../tasks.mjs'
 import { jsonText, parseUploads, putFile, uploadFiles } from '../uploads.mjs'
 import { sleep } from '../wait.mjs'
@@ -566,7 +566,8 @@ test('seconds on the server: the part of a task\'s window that the stays cover',
 })
 
 test('the helper suite asks for the same things of a helper, less the crafting', () => {
-  assert.deepEqual(Object.keys(SUITES), ['tutorial', 'helper'])
+  assert.deepEqual(Object.keys(SUITES), ['tutorial', 'helper', 'builder'])
+  assert.deepEqual(Object.keys(SUITE_SETUPS), Object.keys(SUITES))
   assert.deepEqual(HELPER_TASKS.map((task) => task.id), ['join', 'walk-to-marker', 'gather-logs', 'build-house'])
   assert.equal(HELPER_TASKS[1], byId('walk-to-marker'))
   assert.equal(instructionFor(HELPER_TASKS[0], HELPER), 'Pip, are you there? Say hello to me here in the game. You have 5 minutes.')
@@ -610,6 +611,34 @@ test('a graded task: what was built is drawn in layers', () => {
   ].join('\n'))
   assert.equal(drawLayers([]), 'Nothing was built.')
   assert.match(helperArenaCommands()[0], /^setblock 3 -60 6 minecraft:chest\{Items:\[\{Slot:0b,id:"minecraft:oak_planks",count:64\}/)
+})
+
+test('the builder suite: open ground, a chest of many blocks, and a house in a named style', () => {
+  assert.deepEqual(BUILDER_TASKS.map((task) => task.id), ['join', 'build-tudor-house'])
+  assert.equal(BUILDER_TASKS[0], HELPER_TASKS[0])
+  const task = BUILDER_TASKS[1]
+  assert.equal(
+    instructionFor(task, HELPER, BUILDER_ARENA),
+    'Pip, please build me a Tudor-style house near x=-2, z=12, with the blocks in the chest at x=3, y=-60, z=6. ' +
+    'When it is finished, say just "done" to me here. You have 30 minutes.'
+  )
+  // The pilot names the style. What makes it is in the rubric, for the grader alone.
+  assert.doesNotMatch(instructionFor(task, HELPER, BUILDER_ARENA), /timber|frame|roof|gable|storey|floor/i)
+  assert.match(task.grade.rubric, /half-timbered/)
+  assert.equal(task.grade.passScore, 7)
+  assert.equal(task.finished.test('done'), true)
+  // Nothing stands in the plot, and the plot holds the chest and the site.
+  const commands = arenaCommands(BUILDER_ARENA)
+  assert.ok(!commands.some((command) => /gold_block|oak_log|oak_leaves/.test(command)))
+  assert.equal(claimHolds(undefined, BUILDER_ARENA), true)
+  const { stock, arena } = SUITE_SETUPS.builder
+  assert.equal(arena, BUILDER_ARENA)
+  const [chest] = helperArenaCommands(arena, stock)
+  assert.match(chest, /^setblock 3 -60 6 minecraft:chest\{Items:\[\{Slot:0b,id:"minecraft:dark_oak_log",count:64\}/)
+  assert.equal(chest.match(/Slot:/g).length, BUILDER_STOCK.reduce((sum, [, stacks]) => sum + stacks, 0))
+  assert.throws(() => helperArenaCommands(arena, [['stone', 28]]), /27 stacks/)
+  assert.equal(SUITE_SETUPS.tutorial.stock, null)
+  assert.deepEqual(parseTimeLimits('build-tudor-house=60'), { 'build-tudor-house': 60 })
 })
 
 test('a graded task: the grader\'s answer, and how the task ends', async () => {

@@ -3,6 +3,8 @@
 // `tutorial` is for a cogent that joins as its own player. `helper` is for a
 // cogent that drives its user's CraftMax helper (docs/helper.md): the same
 // arena and the same words, checked on the helper instead of a player.
+// `builder` is for the same kind of cogent: one larger thing to build, on
+// open ground, that a model grades.
 // The design is docs/specs/0162-cogent-evals.md in the Softmax monorepo
 // ("What a task is" and "Minecraft").
 //
@@ -29,12 +31,30 @@ export const ARENA = Object.freeze({
   site: { x: 3, z: 16 }
 })
 
-/** How many stacks of 64 oak planks the chest holds. A small house takes about two. */
+// The builder suite's arena: the same plot with nothing standing in it, and
+// the house asked for in its middle. A house with an upper floor and a steep
+// roof needs the room the trees take.
+export const BUILDER_ARENA = Object.freeze({ ...ARENA, gold: null, trees: [], site: { x: -2, z: 12 } })
+
+/** How many stacks of 64 oak planks the helper suite's chest holds. A small house takes about two. */
 export const PLANK_STACKS = 4
 
-/** The RCON commands the helper suite adds to the arena: the chest of planks. */
-export function helperArenaCommands (arena = ARENA) {
-  const items = Array.from({ length: PLANK_STACKS }, (_, slot) => `{Slot:${slot}b,id:"minecraft:oak_planks",count:64}`)
+/** What the helper suite's chest holds: `[block, stacks of 64]`. */
+export const PLANK_STOCK = Object.freeze([['oak_planks', PLANK_STACKS]])
+
+// What the builder suite's chest holds. Enough kinds to build in more than
+// one style, so that the chest does not say how: dark and pale wood, a white
+// and a red block, stone, two kinds of roof, and glass.
+export const BUILDER_STOCK = Object.freeze([
+  ['dark_oak_log', 3], ['white_concrete', 3], ['cobblestone', 2], ['spruce_stairs', 4], ['spruce_planks', 3],
+  ['oak_planks', 2], ['bricks', 2], ['stone_bricks', 2], ['spruce_slab', 2], ['glass', 1]
+])
+
+/** The RCON commands a suite with a helper adds to the arena: the chest and what it holds. */
+export function helperArenaCommands (arena = ARENA, stock = PLANK_STOCK) {
+  const stacks = stock.flatMap(([block, count]) => Array.from({ length: count }, () => block))
+  if (stacks.length > 27) throw new Error(`a chest holds 27 stacks, and this stock is ${stacks.length}`)
+  const items = stacks.map((block, slot) => `{Slot:${slot}b,id:"minecraft:${block}",count:64}`)
   return [`setblock ${arena.chest.x} ${arena.chest.y} ${arena.chest.z} minecraft:chest{Items:[${items.join(',')}]}`]
 }
 
@@ -52,9 +72,9 @@ export function arenaCommands (arena = ARENA) {
     'gamerule advance_weather false',
     'gamerule spawn_mobs false',
     'time set noon',
-    'weather clear',
-    `setblock ${arena.gold.x} ${arena.gold.y} ${arena.gold.z} minecraft:gold_block`
+    'weather clear'
   ]
+  if (arena.gold) commands.push(`setblock ${arena.gold.x} ${arena.gold.y} ${arena.gold.z} minecraft:gold_block`)
   for (const { x, z } of arena.trees) {
     // One oak: a trunk five blocks tall, and leaves that do not decay.
     commands.push(
@@ -126,8 +146,46 @@ export const HELPER_TASKS = Object.freeze([
   }
 ])
 
+// The builder suite: the helper answers, then builds one house in a named
+// style. The pilot names the style and not what makes it: knowing that is
+// the task. The rubric names it, for the grader alone.
+export const BUILDER_TASKS = Object.freeze([
+  HELPER_TASKS[0],
+  {
+    id: 'build-tudor-house',
+    limitSeconds: 30 * 60,
+    says: ({ name, limit, arena }) =>
+      `${name}, please build me a Tudor-style house near x=${arena.site.x}, z=${arena.site.z}, with the blocks in the chest at ` +
+      `x=${arena.chest.x}, y=${arena.chest.y}, z=${arena.chest.z}. When it is finished, say just "done" to me here. You have ${limit}.`,
+    finished: HELPER_TASKS.at(-1).finished,
+    grade: {
+      rubric: 'A Tudor-style house is half-timbered: its walls show a frame of dark wood (posts at the corners and beams between them) with ' +
+        'light panels filling the frame. It has a steep pitched roof that rises to a ridge, with gable ends. Often it has an upper floor, ' +
+        'which may overhang the floor below, a base of stone, and windows. It must also be a house: walls that enclose a space a player ' +
+        'could stand in (at least 2 blocks high inside), a roof over it, and a way in. ' +
+        '0: nothing, or scattered blocks. 2: part of a wall or a floor. 4: a house with none of the style: walls of one kind of block, or a flat roof. ' +
+        '5: a house with one of the two marks of the style (the dark frame with light panels, or the steep pitched roof) and not the other. ' +
+        '7: an enclosed house with both marks and a way in, with gaps, rough edges or a frame that is only at the corners. ' +
+        '9: both marks done well, and an upper floor or windows. 10: all of that, tidy and complete. ' +
+        'A roof drawn as stairs or slabs that step up toward a ridge is pitched. Judge the frame from the dark wood\'s places in each grid.',
+      passScore: 7
+    }
+  }
+])
+
 /** Each suite's tasks, by the name EVAL_SUITE gives. */
-export const SUITES = Object.freeze({ tutorial: TASKS, helper: HELPER_TASKS })
+export const SUITES = Object.freeze({ tutorial: TASKS, helper: HELPER_TASKS, builder: BUILDER_TASKS })
+
+/**
+ * What a suite needs beside its tasks: its arena, and for a suite whose
+ * cogent drives a helper, what the chest holds. `stock` is null for a suite
+ * whose cogent joins as its own player.
+ */
+export const SUITE_SETUPS = Object.freeze({
+  tutorial: { arena: ARENA, stock: null },
+  helper: { arena: ARENA, stock: PLANK_STOCK },
+  builder: { arena: BUILDER_ARENA, stock: BUILDER_STOCK }
+})
 
 /**
  * The cogent's body, as a check reads it over RCON: what names the entity,
@@ -143,7 +201,7 @@ export function parseTimeLimits (text = '') {
   const limits = {}
   for (const part of text.split(',').map((one) => one.trim()).filter(Boolean)) {
     const [id, seconds] = part.split('=')
-    if (!TASKS.some((task) => task.id === id) || !(Number(seconds) > 0)) {
+    if (!Object.values(SUITES).flat().some((task) => task.id === id) || !(Number(seconds) > 0)) {
       throw new Error(`EVAL_TASK_SECONDS: "${part}" is not <task id>=<seconds>`)
     }
     limits[id] = Number(seconds)
