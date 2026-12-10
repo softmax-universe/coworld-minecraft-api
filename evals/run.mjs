@@ -19,7 +19,7 @@ import { CLAIM, HELPER, HELPER_COMMANDS, cogentReady, helperSaid, linkPilot, plo
 import { invitationText, startInvite } from './invite.mjs'
 import { blockReader, joinPlayer, startRecording } from './players.mjs'
 import { createPresence, secondsOnServer } from './presence.mjs'
-import { trimRecording } from './recording.mjs'
+import { taskMark, taskReplay, taskReplayName, trimRecording } from './recording.mjs'
 import { envNumber, serverConfig, startServer } from './server.mjs'
 import {
   ARENA, FLAT_CHECK, GROUND_Y, SUITE, SUITES, arenaCommands, checkHello, checkJoin, createStop, helperArenaCommands, helperBody, instructionFor,
@@ -251,6 +251,7 @@ async function runSuite (config) {
     })
     const hello = instructionFor(join, HELPER)
     event('task_start', { task: join.id, said: hello })
+    recording.note(taskMark(join.id))
     log(`task ${join.id}: started`)
     const joinStartedAt = Date.now()
     pilot.chat(hello)
@@ -284,6 +285,7 @@ async function runSuite (config) {
     // join's limit counts from here: the cogent's workspace has the message.
     const joinStartedAt = Date.now()
     event('task_start', { task: join.id, invitation })
+    recording.note(taskMark(join.id))
     log(`task ${join.id}: started`)
     event('invite', { workspace_id: invite.workspaceId ?? null })
     log(`the invitation was accepted${invite.workspaceId ? ` by workspace ${invite.workspaceId}` : ''}`)
@@ -301,6 +303,7 @@ async function runSuite (config) {
     if (stop.reason) return
     const said = instructionFor(task, cogent)
     event('task_start', { task: task.id, said })
+    recording.note(taskMark(task.id))
     log(`task ${task.id}: started`)
     // A graded task is judged on what changed in the plot while it ran.
     const blockAt = blockReader(pilot)
@@ -391,17 +394,18 @@ async function main () {
   }
   // The recording is shortened for watching (recording.mjs). A recording is
   // never worth an eval: if that fails, it is written as it was recorded.
-  const shortened = () => {
-    const text = recording()
-    try {
-      return trimRecording(text)
-    } catch (error) {
-      log(`the recording was not shortened: ${message(error)}`)
-      return text
-    }
-  }
-  if (recording) write('pilot.packets.txt', shortened)
-  else files.push({ name: 'pilot.packets.txt', path: null })
+  let shortened = null
+  if (recording) {
+    write('pilot.packets.txt', () => {
+      shortened = recording.text()
+      try {
+        shortened = trimRecording(shortened)
+      } catch (error) {
+        log(`the recording was not shortened: ${message(error)}`)
+      }
+      return shortened
+    })
+  } else files.push({ name: 'pilot.packets.txt', path: null })
   write('events.json', () => jsonText({
     eval_id: evalId,
     suite: results.suite,
@@ -411,6 +415,20 @@ async function main () {
     ended_at: new Date().toISOString(),
     events
   }, 1))
+  // One replay per task that started, under the name the platform gives it
+  // (`<task-id>.replay`): it opens at the task and ends with it. An older
+  // platform gives no such name, and uploadFiles then leaves the file out.
+  // The last task's goes first: it is the one most watched, and each holds
+  // the whole world. They go after events.json, so they never use up its time.
+  for (const task of tasks.toReversed()) {
+    let replay = null
+    try {
+      replay = shortened === null ? null : taskReplay(shortened, task.id)
+    } catch (error) {
+      log(`the replay of ${task.id} was not made: ${message(error)}`)
+    }
+    if (replay !== null) write(taskReplayName(task.id), () => replay)
+  }
   write('results.json', () => jsonText(results, 2))
 
   // A stopped eval has only the pod's last two minutes, so the other files get less of them.

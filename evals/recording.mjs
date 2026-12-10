@@ -10,6 +10,11 @@
 //
 // How long things really took is in events.json and in the tasks' times in
 // results.json, which nothing here touches.
+//
+// The viewer plays a recording from its first packet and cannot skip ahead.
+// So the eval marks in the recording where each task starts, and writes one
+// replay per task: the world as it stood when the task was given, sent at
+// once, then that task's packets, and nothing of the tasks after it.
 
 // A packet's line: `S play:<name> +<ms since the line before> <json>`.
 const PACKET = /^([SC]) ([^ :]+):([^ :]+) \+(\d+)(?= |$)/
@@ -76,5 +81,60 @@ export function trimRecording (text, { maxGapMs = 1500 } = {}) {
     const gap = Math.min(waited, maxGapMs)
     kept.push(gap === Number(ms) ? line : `${side} ${state}:${name} +${gap}${line.slice(head.length)}`)
   })
+  return kept.join('\n')
+}
+
+/**
+ * The line that marks where a task starts. The viewer's reader skips a line
+ * that starts with `#`, and so does trimRecording.
+ */
+export const taskMark = (taskId) => `# task ${taskId}`
+
+/** The name the platform gives a task's replay in EVAL_UPLOADS. */
+export const taskReplayName = (taskId) => `${taskId}.replay`
+
+const isTaskMark = (line) => line.startsWith('# task ')
+
+/**
+ * One task's replay, from the whole recording: a .packets.txt text that
+ * opens at the task and ends with it.
+ *
+ * - Every packet before the task's mark waits +0. The viewer waits a
+ *   packet's time after it sends that packet, so it sends the world and all
+ *   that happened before the task at once.
+ * - The task's own packets are as the recording has them.
+ * - The task ends where the next task's mark is, or where the recording
+ *   ends. The packets of the `tailMs` after that are kept, so that the last
+ *   thing done is seen; the rest are left out.
+ *
+ * Null when the recording has no mark for the task: it never started.
+ */
+export function taskReplay (text, taskId, { tailMs = 3000 } = {}) {
+  const lines = text.split('\n')
+  const mark = lines.indexOf(taskMark(taskId))
+  if (mark < 0) return null
+  const kept = lines.slice(0, mark + 1)
+  for (let index = 1; index < mark; index++) {
+    const match = PACKET.exec(kept[index])
+    if (!match || match[4] === '0') continue
+    const [head, side, state, name] = match
+    kept[index] = `${side} ${state}:${name} +0${kept[index].slice(head.length)}`
+  }
+  // Since the task ended: null while it runs, then the time played.
+  let after = null
+  for (const line of lines.slice(mark + 1)) {
+    if (isTaskMark(line)) {
+      after ??= 0
+      continue
+    }
+    if (after !== null) {
+      const match = PACKET.exec(line)
+      if (match) after += Number(match[4])
+      if (after > tailMs) break
+    }
+    kept.push(line)
+  }
+  // A file's last line ends.
+  if (kept.at(-1) !== '') kept.push('')
   return kept.join('\n')
 }

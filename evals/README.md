@@ -145,9 +145,11 @@ finished, and nothing else rides on what it says.
   | `EVAL_GRADER_MODEL` | The model's name there. Default `anthropic/claude-opus-5.5` |
 
   With no key the task is `error` ("the eval was given no key to grade
-  with"), as it is when the API or the model's answer fails. **The platform
-  does not give an eval a key yet**: the contract in the spec has no such
-  variable, so on Softmax today this task is always `error`.
+  with"), as it is when the API or the model's answer fails. The platform
+  gives each eval a key of its own with a small spending limit, and the API
+  that takes it, and deletes the key when the eval is cleaned up
+  (softmax-universe/softmax#33479). A deployment that cannot mint one starts
+  the eval without them.
 
 The top-level `error` is set, and every task is `skipped`, when the server
 does not answer a `/helper` command, the gateway does not start, Softmax
@@ -193,7 +195,7 @@ The contract's variables are in the spec's table. This image reads them so:
 | `EVAL_SUITE` | Unset or `tutorial`, or `helper` (see "The helper suite"). Any other name is the top-level `error` |
 | `EVAL_DEADLINE` | Optional. The platform's ceiling, after which it kills the pod. An eval normally ends well before it, when its last task does. If it comes first, the tasks stop then |
 | `COGENT_CREDENTIAL` | Required. Given to the invite command as `SOFTMAX_TOKEN`, and to nothing else |
-| `EVAL_UPLOADS` | Required. The names are `pilot.packets.txt`, `events.json` and `results.json`. A name with no URL is not uploaded, and a log line says so |
+| `EVAL_UPLOADS` | Required. The names are `pilot.packets.txt`, `events.json` and `results.json`, which the manifest's `files` lists, and `<task-id>.replay` for each task of the suite, which the platform adds. A name with no URL is not uploaded, and a log line says so: a platform that gives no `<task-id>.replay` names gets no replays, and the eval does not fail for it |
 | `EVAL_PUBLIC_HOST` | Required. The cogent is told to join `EVAL_PUBLIC_HOST:443` |
 
 **The Minecraft server listens on port 25565 in the container**
@@ -228,6 +230,7 @@ The image's own variables. None is needed in the cluster:
 | --- | --- |
 | `results.json` | The spec's shape: `suite`, `error`, and one entry per task, always all four, in order. A task's `started_at` and `ended_at` are UTC to the second; a `skipped` task has `null` for both, and its `detail` says why. `detail` is what the check last read: `9.4 blocks away`, `holds 1 of 3 oak_log`. `metrics` is a flat object of numbers: `blocks_away` or `held` when a check was read, and `seconds_on_server` for every task that started, as in `{"blocks_away": 9.4, "seconds_on_server": 57.2}`. `seconds_on_server` is how many seconds of the task, from its start to its end, the cogent's player was connected to the server, to a tenth of a second: `0` when it never came, and less than the task's length when it joined late or left and came back. The pilot's client hears each join and leave. In a `join` that did not pass nobody knows which player is the cogent's, and any player but the pilot counts. A `skipped` task has no `metrics`, and a task that ended after the pilot lost its connection has no `seconds_on_server` |
 | `pilot.packets.txt` | The packets the server sent the pilot's client, as [mcraft-fun-mineflayer](https://www.npmjs.com/package/mcraft-fun-mineflayer) records them, shortened for watching. [minecraft-web-client](https://github.com/zardoy/minecraft-web-client) (https://mcraft.fun) plays such a file back as Minecraft, from where the pilot stood. About 10 MB for the world, and more with each minute. [`recording.mjs`](recording.mjs) shortens it in three ways, and keeps the packets in the order they came. A `position` packet that repeats the last one's x, y, z, yaw and pitch is left out, unless a `respawn` came between them: the recorder writes one a second for a pilot that never moves, and each resets the viewer's camera. Every `update_time` packet but the first is left out: while the cogent thinks, nothing else is sent. And no packet waits more than 1.5 seconds after the one before it, so the minutes a cogent spends thinking play back in moments. So the file does not say how long anything took. The real times are in `events.json`, and in each task's `started_at`, `ended_at` and `seconds_on_server` in `results.json` |
+| `<task-id>.replay` | One task's replay, as the platform's standard has it (the spec's "Suites, trajectories and replays"): `build-house.replay` opens at `build-house` and ends with it. Its bytes are a `.packets.txt` recording like `pilot.packets.txt`, and minecraft-web-client at mcraft.fun plays it: the manifest's `cogent_eval.replay_viewer.url` names that page, and the platform frames it. The viewer plays a recording from its first packet and has no way to skip ahead. So the file has every packet of `pilot.packets.txt` up to the task's start, each waiting `+0`: the viewer shows the world as it was when the task was given, at once. Then come the task's own packets with their waits, and the packets of the three seconds after the task ended, so that the last thing done is seen. Nothing later is in it. A task ends in the recording where the next one's mark is, or where the recording ends. There is one for each task that started, the first too, and each holds the whole world (about 10 MB). They are uploaded after `events.json`, the last task's first. `run.mjs` marks each task's start in the recording as it happens, with a line `# task <id>` that the viewer skips; `pilot.packets.txt` keeps those lines. `pilot.packets.txt` is no part of the standard: it is the whole run, offered as a download |
 | `events.json` | `eval_id`, `suite`, `pilot`, `cogent` (the player's name, or `null`), `started_at`, `ended_at`, and `events`: a list of `{at, kind, ...}` in order |
 
 The kinds of event:
@@ -252,7 +255,7 @@ The kinds of event:
 | [`server.mjs`](server.mjs) | Starts and kills the private Paper server |
 | [`rcon.mjs`](rcon.mjs) | A small RCON client |
 | [`players.mjs`](players.mjs) | Joins a player and logs it in, and records its client |
-| [`recording.mjs`](recording.mjs) | Shortens the recording for watching |
+| [`recording.mjs`](recording.mjs) | Shortens the recording for watching, and makes each task's replay from it |
 | [`presence.mjs`](presence.mjs) | Who was on the server and when, for `seconds_on_server` |
 | [`invite.mjs`](invite.mjs) | Runs the invite command and the words of the invitation |
 | [`helper.mjs`](helper.mjs) | The helper suite: the pilot's commands, the gateway, the link, and the wait for the cogent |
@@ -290,7 +293,11 @@ EVAL_SERVER_RUNNER=docker \
 Leave out `EVAL_SERVER_RUNNER=docker` when `java --version` says 25. The
 first run downloads the server files (about a minute); a run takes about a
 minute and a half. Open `eval-files/pilot.packets.txt` in
-https://mcraft.fun to watch it.
+https://mcraft.fun to watch all of it, or `eval-files/craft-table.replay`
+to watch the last task alone (mcraft.fun takes the file whatever its name).
+The `EVAL_UPLOADS` line above has no URLs for the tasks' replays, as an older
+platform's has none; the line the receiver prints has one for every task of
+every suite.
 
 ## Build the image
 
@@ -395,6 +402,11 @@ pilot's name in a sensor). After it, from commit `b316a6b`:
 
 `npm run test:e2e` was not run after the move, from a checkout or inside
 the image.
+
+Not checked in a browser: a task's replay. The reader minecraft-web-client
+uses takes a task's replay (a unit test). Whether mcraft.fun takes a
+`replayFileUrl` whose path ends in `.replay` and not `.packets.txt` is not
+checked.
 
 Not checked: whether minecraft-web-client plays a recording of this
 server's Minecraft version (the spec's first open question).

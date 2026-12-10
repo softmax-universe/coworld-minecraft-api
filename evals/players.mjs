@@ -122,8 +122,9 @@ export function blockReader (bot) {
 /**
  * Start copying every packet the server sends this bot. Call it once the
  * bot has spawned.
- * @returns {() => string} a function that returns the recording so far, as
- *   the text of a .packets.txt file
+ * @returns {{ text: () => string, note: (line: string) => void }} `text`
+ *   returns the recording so far, as the text of a .packets.txt file. `note`
+ *   adds a line of its own to the recording, after the last packet.
  */
 export function startRecording (bot) {
   let packets = null
@@ -137,5 +138,14 @@ export function startRecording (bot) {
       }
     })
   }
-  return () => packets.contents
+  return {
+    text: () => packets.contents,
+    note: (line) => {
+      try {
+        packets.logStr(line)
+      } catch {
+        // A recording is never worth an eval.
+      }
+    }
+  }
 }
