@@ -1,7 +1,7 @@
 // The suites this image offers: their arena, what the pilot says for each
 // task, how each check reads the world, and the loop that runs one task.
 // `tutorial` is for a cogent that joins as its own player. `helper` is for a
-// cogent that drives its user's CraftMax helper (docs/helper.md): the same
+// cogent that drives its user's CraftMax helper (https://github.com/softmax-universe/craftmax/blob/main/docs/cogent-guide.md): the same
 // arena and the same words, checked on the helper instead of a player.
 // The design is docs/specs/0162-cogent-evals.md in the Softmax monorepo
 // ("What a task is" and "Minecraft").

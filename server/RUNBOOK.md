@@ -145,7 +145,8 @@ that side speaks no Minecraft protocol and needs no game client.
 
 ## CraftMax gateway
 
-`server/craftmax-gateway/gateway.mjs`, run by `minecraft-api-craftmax.service`
+The released `craftmax-gateway` binary, run by `server/run-connector.sh`
+and `minecraft-api-craftmax.service`
 as `mcserver`. The adapter takes one connection that drives every helper; the
 gateway holds it. For each player who has linked a Softmax account and has a
 helper, it also connects to that player's cogent workspace over the Softmax
@@ -154,12 +155,21 @@ other. The cogent then moves the helper with the tools it is offered
 (`mc_goto`, `mc_dig`, `mc_place` and the rest), whether or not the player is
 in the game.
 
-The connection to each cogent is held by the AIDE SDK (`@softmax-universe/aide`,
-the v0.6.0 release of softmax-universe/aide-sdk, pinned by checksum in
-`craftmax-gateway/package-lock.json`): the credential, reconnecting, and the
-chat. The connection to the adapter, and the list of what a helper offers a
-cogent, are craftmax's own code, fetched at the commit in `versions.env`. The
-SDK needs Node.js 24, which `install.sh` installs.
+`server/install-connector.sh` downloads the connector release URL in
+`versions.env`, verifies its SHA-256 before npm installation, and installs it
+under `/opt/minecraft-api/craftmax-gateway/node_modules/`. A checksum mismatch
+stops installation without changing the existing package or credentials. The
+package contains the Connector, gateway, contract, and cogent guide; no source
+checkout, copied modules, or hand-made SDK links are needed. Its dependencies
+include the AIDE SDK (`@softmax-universe/aide`). Node.js 24 is required and
+`install.sh` installs it. `run-connector.sh` points the package at the adapter's
+files and keeps `links.json` and `text-ledger/` in the existing gateway directory,
+outside node_modules, so upgrades preserve them. It also accepts explicit
+`CRAFTMAX_ADAPTER_DIR`, `CRAFTMAX_LINKS`, and `CRAFTMAX_TEXT_LEDGER` overrides.
+
+The [cogent guide](https://github.com/softmax-universe/craftmax/blob/main/docs/cogent-guide.md)
+is maintained in CraftMax; the installed release includes its matching copy at
+`node_modules/craftmax-connector/docs/cogent-guide.md`.
 
 - **Chat.** A player talks to their cogent through their helper, and the
   Pomme client has no connection to Softmax of its own. What the player says

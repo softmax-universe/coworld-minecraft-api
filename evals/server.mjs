@@ -82,7 +82,7 @@ async function prepareTemplate (config, log) {
     return config.template
   }
   let pinned = ''
-  for (const name of ['versions.env', 'fetch.sh', 'fetch-libraries.sh', 'authme-libraries.lock', 'fetch-gateway.sh', 'craftmax-gateway/package-lock.json']) {
+  for (const name of ['versions.env', 'fetch.sh', 'fetch-libraries.sh', 'authme-libraries.lock', 'install-connector.sh', 'run-connector.sh']) {
     pinned += await readFile(path.join(REPO_SERVER_DIR, name), 'utf8')
   }
   const key = createHash('sha256').update(pinned).update(config.runner).digest('hex').slice(0, 12)
@@ -110,7 +110,7 @@ async function prepareTemplate (config, log) {
   }
   // The CraftMax gateway, for the helper suite. It is this process's kind of
   // program (Node.js), so it is fetched here whichever way the server runs.
-  await run('bash', [path.join(REPO_SERVER_DIR, 'fetch-gateway.sh'), template])
+  await run('bash', [path.join(REPO_SERVER_DIR, 'install-connector.sh'), template])
   await writeFile(readyFile, `${new Date().toISOString()}\n`)
   return template
 }
@@ -153,9 +153,6 @@ export async function startServer ({ config, workDir, helper = false, log = () =
     // config change needs no new download.
     await cp(path.join(REPO_SERVER_DIR, 'config'), instance, { recursive: true })
     await cp(path.join(REPO_SERVER_DIR, 'start.sh'), path.join(instance, 'start.sh'))
-    for (const name of ['gateway.mjs', 'cogent.mjs']) {
-      await cp(path.join(REPO_SERVER_DIR, 'craftmax-gateway', name), path.join(instance, 'craftmax-gateway', name))
-    }
   }
   // The gateway runs in this process's place, not in the server's container,
   // so there the adapter must listen on more than the container's loopback.

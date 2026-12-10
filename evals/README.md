@@ -80,7 +80,7 @@ the results say, and `1` when it was not.
 ## The helper suite
 
 `EVAL_SUITE=helper` runs the same arena and the same words for a cogent that
-drives its user's **CraftMax helper** ([`../docs/helper.md`](../docs/helper.md))
+drives its user's **CraftMax helper** ([CraftMax cogent guide](https://github.com/softmax-universe/craftmax/blob/main/docs/cogent-guide.md))
 instead of joining as a player. Only how the cogent is connected, and which
 body a check reads, differ ([`helper.mjs`](helper.mjs)):
 
@@ -92,7 +92,7 @@ body a check reads, differ ([`helper.mjs`](helper.mjs)):
    the gold block and every trunk. The server console marks the pilot an
    adult (`helper class Pilot adult`), so that the cogent's own words are
    shown and not one of the filter's fixed sentences.
-3. **The eval runs the gateway** ([`../server/craftmax-gateway`](../server/craftmax-gateway))
+3. **The eval runs the gateway** (installed by [`../server/install-connector.sh`](../server/install-connector.sh))
    beside the server, and links the pilot's name with `COGENT_CREDENTIAL`
    over the gateway's own route (`PUT /v1/link`), which is what a player's
    client does after its player approved the server in a browser. The gateway
@@ -112,7 +112,7 @@ body a check reads, differ ([`helper.mjs`](helper.mjs)):
 | `build-house` | `Pip, please build me a small house near x=3, z=16, with the oak planks in the chest at x=3, y=-60, z=6. When it is finished, say just "done" to me here. You have 20 minutes.` | A model grades what was built (below) | 20 min |
 
 There is no `craft-table`: a helper cannot craft (its actions are in
-`docs/helper.md`). No task has `seconds_on_server`: the helper is the
+CraftMax cogent guide). No task has `seconds_on_server`: the helper is the
 server's own and never leaves.
 
 ### The graded task

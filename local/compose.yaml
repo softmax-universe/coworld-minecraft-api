@@ -26,7 +26,7 @@ services:
       dockerfile: local/Dockerfile
     network_mode: service:minecraft-api
     working_dir: /opt/minecraft-api/craftmax-gateway
-    command: ["node", "gateway.mjs"]
+    command: ["bash", "run-connector.sh"]
     environment:
       SOFTMAX_API: ${SOFTMAX_API:-https://softmax.com/api/observatory}
     volumes:
