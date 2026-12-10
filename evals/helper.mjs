@@ -1,9 +1,9 @@
 // The helper suite's way of connecting a cogent. A person types three
 // commands to get a CraftMax helper, and approves the server once in their
 // browser; the server's gateway then connects the helper to their cogent
-// (docs/helper.md, and "CraftMax gateway" in server/RUNBOOK.md). The eval
+// (https://github.com/softmax-universe/craftmax/blob/main/docs/cogent-guide.md, and "CraftMax gateway" in server/RUNBOOK.md). The eval
 // does the same with the server's own parts: the pilot types the commands,
-// the eval runs the gateway (server/craftmax-gateway) beside its private
+// the eval runs the installed CraftMax package beside its private
 // server, and links the pilot's name with the eval's credential over the
 // gateway's own linking route. Nothing here stands in for any of them.
 import { spawn } from 'node:child_process'
@@ -76,7 +76,7 @@ function eachLine (stream, onLine) {
 export async function startGateway ({ serverDir, workDir, port, api, onLine = () => {}, signal, timeoutSeconds = 60 }) {
   const dir = path.join(serverDir, 'craftmax-gateway')
   const adapterDir = path.join(serverDir, 'plugins', 'CraftmaxAdapter')
-  if (!existsSync(path.join(dir, 'gateway.mjs'))) throw new Error('the server files hold no CraftMax gateway')
+  if (!existsSync(path.join(dir, 'run-connector.sh'))) throw new Error('the server files hold no CraftMax gateway')
   const giveUpAt = Date.now() + timeoutSeconds * 1000
   const waitUntil = async (what, ready) => {
     for (;;) {
@@ -93,7 +93,7 @@ export async function startGateway ({ serverDir, workDir, port, api, onLine = ()
   const state = path.join(workDir, 'gateway')
   await rm(state, { recursive: true, force: true })
   await mkdir(state, { recursive: true })
-  const child = spawn(process.execPath, ['gateway.mjs'], {
+  const child = spawn('bash', ['run-connector.sh'], {
     cwd: dir,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {

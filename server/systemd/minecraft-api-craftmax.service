@@ -8,7 +8,7 @@ PartOf=minecraft-api.service
 User=mcserver
 Group=mcserver
 WorkingDirectory=/opt/minecraft-api/craftmax-gateway
-ExecStart=/usr/bin/node /opt/minecraft-api/craftmax-gateway/gateway.mjs
+ExecStart=/bin/bash /opt/minecraft-api/craftmax-gateway/run-connector.sh
 # It exits when the adapter's token or key is not there yet, and when Paper
 # is restarting: it starts again and finds them.
 Restart=always

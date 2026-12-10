@@ -23,7 +23,7 @@ if [[ -f "$server_dir/server.properties" ]]; then
 fi
 
 "$here/fetch.sh" "$server_dir"
-"$here/fetch-gateway.sh" "$server_dir"
+"$here/install-connector.sh" "$server_dir"
 
 if [[ -n "$saved_rcon_line" ]]; then
   sed -i "s|^rcon.password=.*|${saved_rcon_line}|" "$server_dir/server.properties"

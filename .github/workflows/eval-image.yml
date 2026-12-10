@@ -29,17 +29,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
       - name: Install the npm packages
         timeout-minutes: 5
         run: npm ci
       - name: Run the unit tests
         timeout-minutes: 5
         run: npm test
-      - name: Run the CraftMax gateway's unit tests
+      - name: Test the released connector installation
         timeout-minutes: 5
-        working-directory: server/craftmax-gateway
-        run: npm ci && npm test
+        working-directory: .
+        run: node --test server/connector-install.test.mjs
 
   # The Dockerfile's `template` stage: the server files of an eval. The whole
   # image is not built here, because softmax-invite comes from the client
