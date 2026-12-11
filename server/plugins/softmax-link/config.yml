@@ -1,0 +1,5 @@
+# SoftmaxLink talks strictly to the loopback Identity Link bridge on this host.
+bridge-url: "http://127.0.0.1:25682"
+token-file: "bridge.token"
+# Require either native online-mode=true OR Velocity modern forwarding with online-mode=true.
+require-online-mode: true

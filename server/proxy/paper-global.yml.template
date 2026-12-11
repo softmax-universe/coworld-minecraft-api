@@ -1,0 +1,7 @@
+# Paper global configuration template for online-proxy mode (MC_AUTH_MODE=online-proxy).
+# Replace __VELOCITY_FORWARDING_SECRET__ with the generated 0600 forwarding.secret on the host.
+proxies:
+  velocity:
+    enabled: true
+    online-mode: true
+    secret: "__VELOCITY_FORWARDING_SECRET__"

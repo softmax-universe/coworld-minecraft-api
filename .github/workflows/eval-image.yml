@@ -40,6 +40,10 @@ jobs:
         timeout-minutes: 5
         working-directory: .
         run: node --test server/connector-install.test.mjs
+      - name: Run the server identity, bot ingress, and migration tests
+        timeout-minutes: 5
+        working-directory: .
+        run: node --test server/identity/identity.test.mjs
 
   # The Dockerfile's `template` stage: the server files of an eval. The whole
   # image is not built here, because softmax-invite comes from the client
