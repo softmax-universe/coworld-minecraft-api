@@ -13,7 +13,6 @@ import { invitationText, startInvite } from '../invite.mjs'
 import {
   EVAL_MANIFEST_SCHEMA_VERSION,
   buildEvalManifest,
-  buildOtlpTracePayload,
   collectTracesSecrets,
   deriveOtelTraceId,
   digestContent,
@@ -547,7 +546,7 @@ test('the manifest\'s suites are the image\'s, in order, with the default first'
   }
   assert.equal(taskReplayName('build-house'), 'build-house.replay')
   // The platform adds each task's replay to EVAL_UPLOADS itself.
-  assert.deepEqual(declared.files, ['results.json', 'pilot.packets.txt', 'events.json'])
+  assert.deepEqual(declared.files, ['results.json', 'pilot.packets.txt', 'events.json', 'eval-manifest.json', 'pilot.original.packets.txt'])
 })
 
 test('the manifest names the page that plays a task\'s replay', () => {
@@ -824,7 +823,7 @@ test('eval artifact manifest: deterministic otelTraceId, original + retimed .pac
     assert.equal(redactedJwkJson.includes(privateJwk[field]), false, `RSA JWK private component ${field} must be redacted`)
   }
 
-  // RS256 private_key_jwt token exchange + single-401 forced refresh + W3C traceparent + OTLP JSON payload.
+  // RS256 private_key_jwt token exchange + single-401 forced refresh + W3C traceparent + canonical ingest receipt.
   const tokenExchanges = []
   const tracePosts = []
   let issuedCount = 0
@@ -872,13 +871,13 @@ test('eval artifact manifest: deterministic otelTraceId, original + retimed .pac
       }), { status: 200, headers: { 'content-type': 'application/json' } })
     }
 
-    assert.equal(url, 'http://127.0.0.1:19444/v1/traces')
+    assert.equal(url, 'http://127.0.0.1:19444/v1/ingest')
     tracePosts.push({ url, headers: init.headers, body: init.body })
     if (failFirstTracePost) {
       failFirstTracePost = false
       return new Response(JSON.stringify({ error: 'expired' }), { status: 401 })
     }
-    return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } })
+    return Response.json({ accepted: 1, deduplicated: 0, traceIds: ['eval-42'], objectKeys: [] }, { status: 202 })
   }
 
   const resolved = resolveTracesConfig({
@@ -895,18 +894,34 @@ test('eval artifact manifest: deterministic otelTraceId, original + retimed .pac
   const seenTokens = []
   const published = await publishManifestToTraces({
     manifest,
+    serviceClientId: resolved.serviceClientId,
+    uploadedFiles: ['results.json', 'eval-manifest.json'],
     baseUrl: resolved.baseUrl,
     tokenProvider: resolved.tokenProvider,
     fetcher: mockFetcher,
     onToken: (tok) => seenTokens.push(tok)
   })
-  assert.deepEqual(published, { skipped: false, ok: true, status: 200 })
+  assert.deepEqual(published, { skipped: false, ok: true, status: 202, accepted: 1, deduplicated: 0 })
   assert.equal(tokenExchanges.length, 2, 'initial exchange + single 401 force-refresh')
   assert.equal(tracePosts.length, 2)
   assert.equal(tracePosts[0].headers.authorization, 'Bearer svc-access-token-1')
   assert.equal(tracePosts[1].headers.authorization, 'Bearer svc-access-token-2')
   assert.equal(tracePosts[1].headers.traceparent, `00-${expectedOtel}-${manifest.spanId}-01`)
-  assert.deepEqual(JSON.parse(tracePosts[1].body), buildOtlpTracePayload(manifest))
+  assert.equal(tracePosts[0].body, tracePosts[1].body)
+  const { events: [event] } = JSON.parse(tracePosts[1].body)
+  assert.equal(event.schemaVersion, 2)
+  assert.equal(event.source, 'eval')
+  assert.equal(event.actorKind, 'system')
+  assert.equal(event.actorId, 'svc-minecraft-eval')
+  assert.equal(event.appId, 'coworld-minecraft-api')
+  assert.equal(event.traceId, 'eval-42')
+  assert.equal(event.otelTraceId, expectedOtel)
+  assert.equal(event.tsMs, Date.parse(manifest.endedAt))
+  assert.deepEqual(event.body, {
+    type: 'world_event',
+    eventType: 'minecraft_eval_completed',
+    data: { manifest, uploadedFiles: ['results.json', 'eval-manifest.json'] }
+  })
   assert.deepEqual(seenTokens, ['svc-access-token-1', 'svc-access-token-2'])
 
   // Persistent 401 stops after a single forced refresh retry instead of looping.
@@ -915,6 +930,7 @@ test('eval artifact manifest: deterministic otelTraceId, original + retimed .pac
   const persistent401 = await publishManifestToTraces({
     manifest,
     baseUrl: 'https://traces.softmax.com',
+    serviceClientId: 'svc-minecraft-eval',
     tokenProvider: async ({ forceRefresh }) => {
       if (forceRefresh) persistentRefreshes += 1
       return forceRefresh ? 'refreshed-tok' : 'initial-tok'
@@ -937,6 +953,7 @@ test('eval artifact manifest: deterministic otelTraceId, original + retimed .pac
     const timedOut = await publishManifestToTraces({
       manifest,
       baseUrl: 'https://traces.softmax.com',
+      serviceClientId: 'svc-minecraft-eval',
       timeoutMs: 30,
       tokenProvider: async ({ forceRefresh }) => {
         providerCalls.push(forceRefresh)
@@ -956,5 +973,23 @@ test('eval artifact manifest: deterministic otelTraceId, original + retimed .pac
     assert.deepEqual(unhandled, [], 'aborted publish must leave no unhandled rejections')
   } finally {
     process.off('unhandledRejection', onUnhandled)
+  }
+})
+
+
+test('an empty success response cannot attest that Traces persisted the eval', async () => {
+  const manifest = buildEvalManifest({ evalId: 'eval-42', startedAt: 1000, endedAt: 2000 })
+  const options = {
+    manifest,
+    baseUrl: 'https://traces.softmax.com',
+    serviceClientId: 'svc-minecraft-eval',
+    tokenProvider: async () => 'local-token'
+  }
+  for (const status of [200, 202]) {
+    const response = await publishManifestToTraces({
+      ...options,
+      fetcher: async () => Response.json({}, { status })
+    })
+    assert.equal(response.ok, false)
   }
 })

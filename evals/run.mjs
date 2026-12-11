@@ -419,16 +419,12 @@ async function main () {
   let originalPacketMeta = null
   let retimedPacketMeta = null
   let retimingApplied = false
+  let originalText = null
   if (recording) {
-    let originalText = null
     try {
       originalText = redact(recording.text())
-      originalPacketMeta = { path: ORIGINAL_PACKETS_FILE, ...digestContent(originalText) }
     } catch (error) {
       log(`the original recording was not read: ${message(error)}`)
-    }
-    if (originalText !== null && (uploads[ORIGINAL_PACKETS_FILE] || env.EVAL_WRITE_ORIGINAL_PACKETS === '1')) {
-      write(ORIGINAL_PACKETS_FILE, () => originalText, { alreadyRedacted: true })
     }
     const writtenRetimed = write(RETIMED_PACKETS_FILE, () => {
       if (originalText === null) throw new Error('original recording unavailable')
@@ -456,6 +452,10 @@ async function main () {
     ended_at: new Date(endedAt).toISOString(),
     events
   }, 1))
+  if (originalText !== null && (Object.hasOwn(uploads, ORIGINAL_PACKETS_FILE) || env.EVAL_WRITE_ORIGINAL_PACKETS === '1')) {
+    const writtenOriginal = write(ORIGINAL_PACKETS_FILE, () => originalText, { alreadyRedacted: true })
+    if (writtenOriginal !== null) originalPacketMeta = { path: ORIGINAL_PACKETS_FILE, ...digestContent(writtenOriginal) }
+  }
   // One replay per task that started, under the name the platform gives it
   // (`<task-id>.replay`): it opens at the task and ends with it. An older
   // platform gives no such name, and uploadFiles then leaves the file out.
@@ -483,10 +483,8 @@ async function main () {
     }
   }
 
-  // Write results.json with single-pass redaction; isolate manifest generation so
-  // an optional manifest error can never prevent results.json delivery.
-  const redactedResults = redact(jsonText(results, 2))
-  const resultsDigest = digestContent(redactedResults)
+  write('results.json', () => jsonText(results, 2))
+  const resultFile = files.pop()
   let manifest = null
   try {
     const cleanOptional = (value) => (value == null ? null : redact(String(value)))
@@ -510,18 +508,27 @@ async function main () {
         tailMs: DEFAULT_TAIL_MS
       },
       taskReplays: taskReplayManifests,
-      artifacts: [...artifactDigests, { name: 'results.json', path: 'results.json', ...resultsDigest }]
+      artifacts: artifactDigests
     })
-    write(EVAL_MANIFEST_FILE, () => jsonText(manifest, 2), { alreadyRedacted: true })
+    if (write(EVAL_MANIFEST_FILE, () => jsonText(manifest, 2), { alreadyRedacted: true }) === null) {
+      manifest = null
+    } else {
+      files.unshift(files.pop())
+    }
   } catch (error) {
     log(`${EVAL_MANIFEST_FILE} was not made: ${message(error)}`)
   }
-  // results.json is always written and uploaded last.
-  write('results.json', () => redactedResults, { alreadyRedacted: true })
+  // Keep the result upload last and give it its own time budget.
+  files.push(resultFile)
+
+  // A stopped eval has only the pod's last two minutes, so the other files get less of them.
+  const accepted = await uploadFiles({ files, uploads, log, othersBudgetMs: (stop.reason ? 45 : 240) * 1000 })
 
   if (manifest && config?.traces?.enabled) {
     await publishManifestToTraces({
       manifest,
+      serviceClientId: config.traces.serviceClientId,
+      uploadedFiles: accepted,
       baseUrl: config.traces.baseUrl,
       tokenProvider: config.traces.tokenProvider,
       onToken: (token) => { if (token && !secrets.includes(token)) secrets.push(token) },
@@ -529,8 +536,6 @@ async function main () {
     })
   }
 
-  // A stopped eval has only the pod's last two minutes, so the other files get less of them.
-  const accepted = await uploadFiles({ files, uploads, log, othersBudgetMs: (stop.reason ? 45 : 240) * 1000 })
   if (!accepted.includes('results.json')) {
     log('results.json was not accepted: the eval has no results')
     return 1

@@ -9,6 +9,7 @@
 // Without EVAL_E2E_IMAGE the server runs with Java 25 when `java` is that,
 // and otherwise in Docker (EVAL_SERVER_RUNNER=java or docker chooses).
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import http from 'node:http'
@@ -20,7 +21,7 @@ import { fileURLToPath } from 'node:url'
 const CREDENTIAL = 'usr_test_credential_never_sent_anywhere'
 const URL_SECRET = 'sig-5e9a7c3d1b'
 const MC_PORT = 25765
-const NAMES = ['pilot.packets.txt', 'events.json', 'results.json']
+const NAMES = ['eval-manifest.json', 'pilot.packets.txt', 'events.json', 'pilot.original.packets.txt', 'results.json']
 const EVALS_DIR = fileURLToPath(new URL('..', import.meta.url))
 const TEST_DIR = fileURLToPath(new URL('../../tmp/evals-test', import.meta.url))
 const IMAGE = process.env.EVAL_E2E_IMAGE || null
@@ -137,7 +138,17 @@ const statuses = (got) => got.results.tasks.map((task) => [task.id, task.status]
 /** What holds for every eval that reached the pilot: the files, their shape, and no secret anywhere. */
 function checkFiles (got) {
   assert.equal(got.code, 0, got.output)
-  assert.deepEqual(got.order, NAMES, 'the three files arrived, results.json last')
+  assert.deepEqual(got.order, NAMES, 'the manifest and both recordings arrived, results.json last')
+  const manifest = JSON.parse(got.files['eval-manifest.json'])
+  for (const artifact of [
+    manifest.originalPackets,
+    manifest.retimedPackets,
+    manifest.artifacts.find(({ name }) => name === 'results.json')
+  ]) {
+    const bytes = Buffer.from(got.files[artifact.path])
+    assert.equal(artifact.bytes, bytes.length)
+    assert.equal(artifact.sha256, createHash('sha256').update(bytes).digest('hex'))
+  }
   assert.deepEqual(Object.keys(got.results), ['suite', 'error', 'tasks'])
   assert.equal(got.results.suite, 'tutorial')
   assert.equal(got.results.error, null)

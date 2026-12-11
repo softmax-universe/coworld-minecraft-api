@@ -1,4 +1,4 @@
-// Canonical eval artifact manifest builder and optional Traces OTLP summary publisher.
+// Eval artifact manifest and canonical Traces event publisher.
 // Records SHA-256 digests and byte lengths for both original and retimed `.packets.txt`
 // recordings alongside deterministic W3C Trace Context (`otelTraceId`) correlation fields.
 import { createHash } from 'node:crypto'
@@ -160,82 +160,27 @@ export function buildEvalManifest ({
   }
 }
 
-function toNanoString (isoOrMs) {
-  const ms = typeof isoOrMs === 'number' ? isoOrMs : Date.parse(isoOrMs)
-  const safeMs = Number.isFinite(ms) ? Math.max(0, Math.floor(ms)) : 0
-  return `${BigInt(safeMs) * 1_000_000n}`
-}
-
-function otlpStringAttr (key, value) {
-  return { key, value: { stringValue: String(value) } }
-}
-
-function otlpIntAttr (key, value) {
-  return { key, value: { intValue: String(Math.trunc(value)) } }
-}
-
-function otlpBoolAttr (key, value) {
-  return { key, value: { boolValue: Boolean(value) } }
-}
-
-/**
- * Build an OTLP/HTTP JSON trace payload (`POST /v1/traces`) summarizing the eval manifest.
- */
-export function buildOtlpTracePayload (manifest) {
-  const attributes = [
-    otlpStringAttr('softmax.app_id', manifest.appId),
-    otlpStringAttr('softmax.trace_id', manifest.traceId),
-    otlpStringAttr('softmax.eval.id', manifest.evalId),
-    otlpStringAttr('softmax.eval.suite', manifest.suite),
-    otlpStringAttr('softmax.eval.manifest_schema_version', manifest.schemaVersion),
-    otlpBoolAttr('softmax.packets.retiming.applied', manifest.retiming.applied),
-    otlpIntAttr('softmax.packets.retiming.max_gap_ms', manifest.retiming.maxGapMs)
-  ]
-  if (manifest.participants?.cogent?.username) {
-    attributes.push(otlpStringAttr('softmax.cogent.username', manifest.participants.cogent.username))
-  }
-  if (manifest.participants?.cogent?.workspaceId) {
-    attributes.push(otlpStringAttr('softmax.cogent.workspace_id', manifest.participants.cogent.workspaceId))
-  }
-  if (manifest.participants?.cogent?.identitySub) {
-    attributes.push(otlpStringAttr('softmax.cogent.identity_sub', manifest.participants.cogent.identitySub))
-  }
-  if (manifest.originalPackets) {
-    attributes.push(
-      otlpStringAttr('softmax.packets.original.path', manifest.originalPackets.path),
-      otlpStringAttr('softmax.packets.original.sha256', manifest.originalPackets.sha256),
-      otlpIntAttr('softmax.packets.original.bytes', manifest.originalPackets.bytes)
-    )
-  }
-  if (manifest.retimedPackets) {
-    attributes.push(
-      otlpStringAttr('softmax.packets.retimed.path', manifest.retimedPackets.path),
-      otlpStringAttr('softmax.packets.retimed.sha256', manifest.retimedPackets.sha256),
-      otlpIntAttr('softmax.packets.retimed.bytes', manifest.retimedPackets.bytes)
-    )
-  }
-
+function buildEvalTraceEvent (manifest, serviceClientId, uploadedFiles) {
+  const { appId, evalId, traceId, otelTraceId, endedAt } = manifest
+  const eventHash = digestContent(JSON.stringify([appId, traceId, evalId])).sha256
   return {
-    resourceSpans: [{
-      resource: {
-        attributes: [
-          otlpStringAttr('service.name', manifest.appId),
-          otlpStringAttr('softmax.app_id', manifest.appId)
-        ]
-      },
-      scopeSpans: [{
-        scope: { name: 'coworld-minecraft-api-evals', version: manifest.schemaVersion },
-        spans: [{
-          traceId: manifest.otelTraceId,
-          spanId: manifest.spanId,
-          name: `eval.${manifest.suite}`,
-          kind: 1,
-          startTimeUnixNano: toNanoString(manifest.startedAt),
-          endTimeUnixNano: toNanoString(manifest.endedAt),
-          attributes
-        }]
-      }]
-    }]
+    schemaVersion: 2,
+    eventId: `evt_minecraft_eval_${eventHash}`,
+    traceId,
+    sessionId: evalId,
+    otelTraceId,
+    source: 'eval',
+    actorKind: 'system',
+    actorId: serviceClientId,
+    appId,
+    generation: 0,
+    seq: 1,
+    tsMs: Date.parse(endedAt),
+    body: {
+      type: 'world_event',
+      eventType: 'minecraft_eval_completed',
+      data: { manifest, uploadedFiles }
+    }
   }
 }
 
@@ -354,7 +299,7 @@ export function collectTracesSecrets (env = process.env) {
 }
 
 /**
- * Resolve optional Softmax Traces OTLP publishing configuration from canonical environment variables.
+ * Resolve optional Softmax Traces publishing configuration from canonical environment variables.
  * - Clean no-op (`enabled: false`) when `TRACES_BASE_URL` and all `TRACES_SERVICE_*` vars are absent.
  * - Fails closed on legacy `TRACES_INGEST_TOKEN` or partial/invalid `TRACES_BASE_URL` / `TRACES_SERVICE_*` config.
  */
@@ -380,7 +325,7 @@ export function resolveTracesConfig (env = process.env, { fetcher } = {}) {
     if (!baseUrl) {
       throw new Error('TRACES_BASE_URL is required when TRACES_SERVICE_* authentication is configured')
     }
-    return { enabled: true, mode: 'service_jwt', baseUrl, tokenProvider }
+    return { enabled: true, mode: 'service_jwt', baseUrl, tokenProvider, serviceClientId: trimmedEnv(env, 'TRACES_SERVICE_CLIENT_ID') }
   }
 
   if (baseUrl) {
@@ -391,12 +336,14 @@ export function resolveTracesConfig (env = process.env, { fetcher } = {}) {
 }
 
 /**
- * Optionally publish the eval artifact manifest summary to Softmax Traces (`POST /v1/traces`)
+ * Optionally publish the eval artifact manifest summary to Softmax Traces (`POST /v1/ingest`)
  * using RS256/EdDSA service-JWT authentication with single-401 forced refresh.
  * Strictly a no-op when unconfigured so offline and existing eval runs are unaffected.
  */
 export async function publishManifestToTraces ({
   manifest,
+  serviceClientId,
+  uploadedFiles = [],
   baseUrl = null,
   tokenProvider = null,
   fetcher = fetch,
@@ -405,13 +352,14 @@ export async function publishManifestToTraces ({
   log = () => {}
 }) {
   if (!baseUrl && !tokenProvider) return { skipped: true, reason: 'unconfigured' }
-  if (!baseUrl || !tokenProvider) {
-    throw new Error('both baseUrl and tokenProvider are required to publish traces')
+  if (!baseUrl || !tokenProvider || !serviceClientId) {
+    throw new Error('baseUrl, tokenProvider, and serviceClientId are required to publish traces')
   }
 
-  const normalized = baseUrl.replace(/\/+$/, '')
-  const url = normalized.endsWith('/v1/traces') ? normalized : `${normalized}/v1/traces`
-  const body = JSON.stringify(buildOtlpTracePayload(manifest))
+  const normalized = baseUrl.replace(/\/+$/, '').replace(/\/v1\/traces$/, '')
+  const url = normalized.endsWith('/v1/ingest') ? normalized : `${normalized}/v1/ingest`
+  const event = buildEvalTraceEvent(manifest, serviceClientId, uploadedFiles)
+  const body = JSON.stringify({ events: [event] })
   const signal = AbortSignal.timeout(timeoutMs)
 
   const postOnce = async (forceRefresh) => {
@@ -432,9 +380,11 @@ export async function publishManifestToTraces ({
       body,
       signal
     })
-    await response.arrayBuffer().catch(() => {})
-    if (signal.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
-    return response
+    const receipt = response.status === 202
+      ? await raceWithSignal(response.json().catch(() => null), signal)
+      : await raceWithSignal(response.arrayBuffer().catch(() => null), signal)
+    signal.throwIfAborted()
+    return { status: response.status, receipt }
   }
 
   try {
@@ -442,12 +392,20 @@ export async function publishManifestToTraces ({
     if (response.status === 401 && !signal.aborted) {
       response = await postOnce(true)
     }
-    if (!response.ok) {
+    if (response.status !== 202) {
       log(`traces manifest publish returned HTTP ${response.status}`)
       return { skipped: false, ok: false, status: response.status }
     }
-    log(`published eval manifest summary to traces (otelTraceId=${manifest.otelTraceId})`)
-    return { skipped: false, ok: true, status: response.status }
+    const { accepted, deduplicated, traceIds } = response.receipt ?? {}
+    if (
+      !((accepted === 1 && deduplicated === 0) || (accepted === 0 && deduplicated === 1)) ||
+      !Array.isArray(traceIds) || traceIds.length !== 1 || traceIds[0] !== event.traceId
+    ) {
+      log('traces manifest publish did not return a receipt for the eval event')
+      return { skipped: false, ok: false, status: response.status, error: 'invalid_receipt' }
+    }
+    log(`traces acknowledged eval event ${event.eventId} (traceId=${event.traceId}, otelTraceId=${manifest.otelTraceId}, accepted=${accepted}, deduplicated=${deduplicated})`)
+    return { skipped: false, ok: true, status: response.status, accepted, deduplicated }
   } catch (error) {
     const code = error?.reason || error?.cause?.code || error?.name || 'failed'
     log(`traces manifest publish failed: ${code}`)
