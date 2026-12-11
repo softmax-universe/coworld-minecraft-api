@@ -167,6 +167,25 @@ files and keeps `links.json` and `text-ledger/` in the existing gateway director
 outside node_modules, so upgrades preserve them. It also accepts explicit
 `CRAFTMAX_ADAPTER_DIR`, `CRAFTMAX_LINKS`, and `CRAFTMAX_TEXT_LEDGER` overrides.
 
+The live gateway signs Traces writes as `craftmax-gateway-traces-producer`.
+Provision its Nexus key `company/CRAFTMAX_GATEWAY_PRODUCTION_TRACES_SERVICE_PRIVATE_KEY_PEM`
+at `/etc/minecraft-api/credentials/craftmax-traces.pem` as a root-owned, mode-0400 file.
+Install the checked connector with `sudo server/install-connector.sh /opt/minecraft-api`.
+Enable tracing on this host with the gateway service drop-in:
+
+```sh
+sudo install -D -m 0644 server/systemd/craftmax-traces.conf \
+  /etc/systemd/system/minecraft-api-craftmax.service.d/traces.conf
+sudo systemctl daemon-reload
+sudo systemctl restart minecraft-api-craftmax.service
+```
+
+systemd supplies the signing key to the gateway and keeps its wire log and
+shipping cursor in `/var/lib/minecraft-api-craftmax-traces`. Verify a linked
+helper action by reading the episode ID from its Aide handshake in Softmax
+Traces. To disable shipping, remove this drop-in, reload systemd and restart
+the gateway. Keep the state directory for pending sends.
+
 The [cogent guide](https://github.com/softmax-universe/craftmax/blob/main/docs/cogent-guide.md)
 is maintained in CraftMax; the installed release includes its matching copy at
 `node_modules/craftmax-connector/docs/cogent-guide.md`.
