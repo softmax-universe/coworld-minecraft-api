@@ -171,7 +171,9 @@ The live gateway signs Traces writes as `craftmax-gateway-traces-producer`.
 Provision its Nexus key `company/CRAFTMAX_GATEWAY_PRODUCTION_TRACES_SERVICE_PRIVATE_KEY_PEM`
 at `/etc/minecraft-api/credentials/craftmax-traces.pem` as a root-owned, mode-0400 file.
 Install the checked connector with `sudo server/install-connector.sh /opt/minecraft-api`.
-Enable tracing on this host with the gateway service drop-in:
+The drop-in captures helper chat and actions for every linked player on the
+host. These records enter the Traces pipeline used by Dataset. Enable it on
+a server approved for that use:
 
 ```sh
 sudo install -D -m 0644 server/systemd/craftmax-traces.conf \
