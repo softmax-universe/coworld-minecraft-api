@@ -19,7 +19,7 @@ import { CLAIM, HELPER, HELPER_COMMANDS, cogentReady, helperSaid, linkPilot, plo
 import { invitationText, startInvite } from './invite.mjs'
 import {
   DEFAULT_EVAL_APP_ID, EVAL_MANIFEST_FILE, ORIGINAL_PACKETS_FILE, RETIMED_PACKETS_FILE,
-  buildEvalManifest, digestContent, publishManifestToTraces
+  buildEvalManifest, collectTracesSecrets, digestContent, publishManifestToTraces, resolveTracesConfig
 } from './manifest.mjs'
 import { blockReader, joinPlayer, startRecording } from './players.mjs'
 import { createPresence, secondsOnServer } from './presence.mjs'
@@ -39,7 +39,7 @@ const startedAt = Date.now()
 
 // The credential and the upload URLs must reach no log and no file. Every
 // line printed and every file written goes through this.
-const secrets = [env.COGENT_CREDENTIAL, env.EVAL_INFERENCE_KEY, env.TRACES_INGEST_TOKEN]
+const secrets = [env.COGENT_CREDENTIAL, env.EVAL_INFERENCE_KEY, ...collectTracesSecrets(env)]
 let uploads = {}
 let uploadsProblem = null
 try {
@@ -115,6 +115,11 @@ function readConfig () {
   try {
     tasks = withTimeLimits(parseTimeLimits(env.EVAL_TASK_SECONDS), tasks)
     config.server = serverConfig(env)
+  } catch (error) {
+    problems.push(error.message)
+  }
+  try {
+    config.traces = resolveTracesConfig(env)
   } catch (error) {
     problems.push(error.message)
   }
@@ -514,11 +519,12 @@ async function main () {
   // results.json is always written and uploaded last.
   write('results.json', () => redactedResults, { alreadyRedacted: true })
 
-  if (manifest) {
+  if (manifest && config?.traces?.enabled) {
     await publishManifestToTraces({
       manifest,
-      baseUrl: env.TRACES_BASE_URL || null,
-      token: env.TRACES_INGEST_TOKEN || null,
+      baseUrl: config.traces.baseUrl,
+      tokenProvider: config.traces.tokenProvider,
+      onToken: (token) => { if (token && !secrets.includes(token)) secrets.push(token) },
       log
     })
   }

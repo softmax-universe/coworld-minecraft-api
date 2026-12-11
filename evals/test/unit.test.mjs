@@ -8,15 +8,17 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { createHash } from 'node:crypto'
+import { createHash, generateKeyPairSync, verify } from 'node:crypto'
 import { invitationText, startInvite } from '../invite.mjs'
 import {
   EVAL_MANIFEST_SCHEMA_VERSION,
   buildEvalManifest,
   buildOtlpTracePayload,
+  collectTracesSecrets,
   deriveOtelTraceId,
   digestContent,
-  publishManifestToTraces
+  publishManifestToTraces,
+  resolveTracesConfig
 } from '../manifest.mjs'
 import { loginStep } from '../players.mjs'
 import { createPresence, secondsOnServer } from '../presence.mjs'
@@ -344,8 +346,16 @@ test('the invite command: its environment, its JSON line, and stopping it', asyn
   const lines = []
   const invite = await startInvite({
     ...inviteOptions,
-    command: 'echo "$SOFTMAX_TOKEN $MC_SERVER $MC_NAME $INVITE_STAY $INVITE_MESSAGE [$COGENT_CREDENTIAL$EVAL_UPLOADS$TRACES_INGEST_TOKEN]" >&2; echo \'{"workspace_id":"ws_1"}\'; exec sleep 60',
-    env: { PATH: process.env.PATH, COGENT_CREDENTIAL: 'usr_secret', EVAL_UPLOADS: '{"a":"b"}', TRACES_INGEST_TOKEN: 'trc_secret' },
+    command: 'echo "$SOFTMAX_TOKEN $MC_SERVER $MC_NAME $INVITE_STAY $INVITE_MESSAGE [$COGENT_CREDENTIAL$EVAL_UPLOADS$TRACES_BASE_URL$TRACES_SERVICE_PRIVATE_KEY_PEM$TRACES_SERVICE_PRIVATE_JWK$TRACES_INGEST_TOKEN]" >&2; echo \'{"workspace_id":"ws_1"}\'; exec sleep 60',
+    env: {
+      PATH: process.env.PATH,
+      COGENT_CREDENTIAL: 'usr_secret',
+      EVAL_UPLOADS: '{"a":"b"}',
+      TRACES_BASE_URL: 'https://traces.softmax.com',
+      TRACES_SERVICE_PRIVATE_KEY_PEM: 'pem_secret',
+      TRACES_SERVICE_PRIVATE_JWK: '{"d":"jwk_secret"}',
+      TRACES_INGEST_TOKEN: 'legacy_secret'
+    },
     onStderr: (line) => lines.push(line)
   })
   assert.equal(invite.workspaceId, 'ws_1')
@@ -743,23 +753,208 @@ test('eval artifact manifest: deterministic otelTraceId, original + retimed .pac
   assert.equal(manifest.taskReplays[0].sha256, digestContent(joinReplay).sha256)
 
   // Traces publish is strictly a no-op when unconfigured.
-  const skippedResult = await publishManifestToTraces({ manifest, baseUrl: null })
+  let unconfiguredFetched = false
+  assert.deepEqual(resolveTracesConfig({}, { fetcher: async () => { unconfiguredFetched = true; throw new Error('must not fetch') } }), {
+    enabled: false,
+    mode: 'disabled',
+    baseUrl: null,
+    tokenProvider: null
+  })
+  const skippedResult = await publishManifestToTraces({ manifest, baseUrl: null, tokenProvider: null })
   assert.deepEqual(skippedResult, { skipped: true, reason: 'unconfigured' })
+  assert.equal(unconfiguredFetched, false)
+  await assert.rejects(() => publishManifestToTraces({ manifest, baseUrl: 'https://traces.softmax.com' }), /tokenProvider/)
 
-  // When configured, sends OTLP JSON with W3C traceparent and bearer token.
-  let posted = null
+  // Generate an ephemeral RSA-2048 keypair to verify canonical RS256 private_key_jwt auth, 401 refresh, and fail-closed config.
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+  const privateJwk = { ...privateKey.export({ format: 'jwk' }), kid: 'eval-jwk-k1', alg: 'RS256' }
+
+  // Partial configs, non-HTTPS remote URLs, and legacy static TRACES_INGEST_TOKEN fail closed.
+  const badConfigs = [
+    { TRACES_INGEST_TOKEN: 'legacy-static-token' },
+    { TRACES_BASE_URL: 'https://traces.softmax.com', TRACES_INGEST_TOKEN: 'legacy-static-token' },
+    {
+      TRACES_BASE_URL: 'https://traces.softmax.com',
+      TRACES_SERVICE_CLIENT_ID: 'svc-eval',
+      TRACES_SERVICE_KEY_ID: 'k1',
+      TRACES_SERVICE_PRIVATE_KEY_PEM: privatePem,
+      TRACES_INGEST_TOKEN: 'legacy-static-token'
+    },
+    { TRACES_BASE_URL: 'https://traces.softmax.com' },
+    { TRACES_SERVICE_CLIENT_ID: 'svc-eval', TRACES_SERVICE_KEY_ID: 'k1', TRACES_SERVICE_PRIVATE_KEY_PEM: privatePem },
+    { TRACES_BASE_URL: 'https://traces.softmax.com', TRACES_SERVICE_CLIENT_ID: 'svc-eval' },
+    { TRACES_BASE_URL: 'https://traces.softmax.com', TRACES_SERVICE_CLIENT_ID: 'svc-eval', TRACES_SERVICE_PRIVATE_KEY_PEM: privatePem },
+    {
+      TRACES_BASE_URL: 'https://traces.softmax.com',
+      TRACES_SERVICE_CLIENT_ID: 'svc-eval',
+      TRACES_SERVICE_KEY_ID: 'k1',
+      TRACES_SERVICE_PRIVATE_KEY_PEM: privatePem,
+      TRACES_SERVICE_PRIVATE_JWK: JSON.stringify(privateJwk)
+    },
+    {
+      TRACES_BASE_URL: 'http://traces.example.com',
+      TRACES_SERVICE_CLIENT_ID: 'svc-eval',
+      TRACES_SERVICE_KEY_ID: 'k1',
+      TRACES_SERVICE_PRIVATE_KEY_PEM: privatePem
+    },
+    {
+      TRACES_BASE_URL: 'https://traces.softmax.com',
+      IDENTITY_ISSUER: 'http://identity.example.com',
+      TRACES_SERVICE_CLIENT_ID: 'svc-eval',
+      TRACES_SERVICE_KEY_ID: 'k1',
+      TRACES_SERVICE_PRIVATE_KEY_PEM: privatePem
+    }
+  ]
+  for (const badEnv of badConfigs) {
+    assert.throws(() => resolveTracesConfig(badEnv), `expected fail-closed for ${JSON.stringify(Object.keys(badEnv))}`)
+  }
+
+  // Secret collection redacts multiline PEMs (including JSON-escaped artifact forms) and all RSA JWK private components.
+  const collected = collectTracesSecrets({
+    TRACES_SERVICE_PRIVATE_KEY_PEM: privatePem,
+    TRACES_SERVICE_PRIVATE_JWK: JSON.stringify(privateJwk)
+  })
+  const redact = (text) => collected.reduce((clean, secret) => clean.split(secret).join('[secret]'), String(text))
+  const redactedPemJson = redact(JSON.stringify({ text: privatePem }))
+  assert.equal(redactedPemJson.includes('BEGIN PRIVATE KEY'), false, 'JSON-escaped PEM must be redacted in artifacts')
+  assert.deepEqual(JSON.parse(redactedPemJson), { text: '[secret]' })
+  const redactedJwkJson = redact(JSON.stringify({ jwk: privateJwk }, null, 2))
+  for (const field of ['d', 'p', 'q', 'dp', 'dq', 'qi']) {
+    assert.equal(redactedJwkJson.includes(privateJwk[field]), false, `RSA JWK private component ${field} must be redacted`)
+  }
+
+  // RS256 private_key_jwt token exchange + single-401 forced refresh + W3C traceparent + OTLP JSON payload.
+  const tokenExchanges = []
+  const tracePosts = []
+  let issuedCount = 0
+  let failFirstTracePost = true
+  const mockFetcher = async (input, init) => {
+    const url = input instanceof Request ? input.url : String(input)
+    const redirect = input instanceof Request ? input.redirect : init?.redirect
+    assert.equal(redirect, 'manual', 'credentials must never follow HTTP redirects')
+
+    if (url === 'http://127.0.0.1:19443/token') {
+      const formText = input instanceof Request ? await input.text() : String(init.body)
+      const params = new URLSearchParams(formText)
+      assert.equal(params.get('grant_type'), 'client_credentials')
+      assert.equal(params.get('client_assertion_type'), 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer')
+      assert.equal(params.get('client_id'), 'svc-minecraft-eval')
+      assert.equal(params.get('resource'), 'http://127.0.0.1:19444')
+      assert.equal(params.get('scope'), 'traces:ingest')
+
+      const assertion = params.get('client_assertion')
+      const [encodedHeader, encodedPayload, encodedSig] = assertion.split('.')
+      const header = JSON.parse(Buffer.from(encodedHeader, 'base64url').toString('utf8'))
+      const payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'))
+      assert.equal(header.alg, 'RS256')
+      assert.equal(header.kid, 'eval-rsa-k1')
+      assert.equal(header.typ, 'client-authentication+jwt')
+      assert.equal(payload.iss, 'svc-minecraft-eval')
+      assert.equal(payload.sub, 'svc-minecraft-eval')
+      assert.equal(payload.aud, 'http://127.0.0.1:19443')
+      assert.ok(typeof payload.jti === 'string' && payload.jti.length > 0)
+      const validSig = verify(
+        'RSA-SHA256',
+        Buffer.from(`${encodedHeader}.${encodedPayload}`, 'ascii'),
+        publicKey,
+        Buffer.from(encodedSig, 'base64url')
+      )
+      assert.equal(validSig, true, 'RS256 client_assertion signature must verify')
+
+      issuedCount += 1
+      const accessToken = `svc-access-token-${issuedCount}`
+      tokenExchanges.push({ header, payload, accessToken })
+      return new Response(JSON.stringify({
+        access_token: accessToken,
+        token_type: 'Bearer',
+        expires_in: 300
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+
+    assert.equal(url, 'http://127.0.0.1:19444/v1/traces')
+    tracePosts.push({ url, headers: init.headers, body: init.body })
+    if (failFirstTracePost) {
+      failFirstTracePost = false
+      return new Response(JSON.stringify({ error: 'expired' }), { status: 401 })
+    }
+    return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+
+  const resolved = resolveTracesConfig({
+    TRACES_BASE_URL: 'http://127.0.0.1:19444/',
+    IDENTITY_ISSUER: 'http://127.0.0.1:19443',
+    TRACES_SERVICE_CLIENT_ID: 'svc-minecraft-eval',
+    TRACES_SERVICE_KEY_ID: 'eval-rsa-k1',
+    TRACES_SERVICE_PRIVATE_KEY_PEM: privatePem.trim().replace(/\n/g, '\\n')
+  }, { fetcher: mockFetcher })
+  assert.equal(resolved.enabled, true)
+  assert.equal(resolved.mode, 'service_jwt')
+  assert.equal(resolved.baseUrl, 'http://127.0.0.1:19444')
+
+  const seenTokens = []
   const published = await publishManifestToTraces({
     manifest,
-    baseUrl: 'https://traces.softmax.com',
-    token: 'jwt-traces-token',
-    fetcher: async (url, options) => {
-      posted = { url, options }
-      return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(0) }
-    }
+    baseUrl: resolved.baseUrl,
+    tokenProvider: resolved.tokenProvider,
+    fetcher: mockFetcher,
+    onToken: (tok) => seenTokens.push(tok)
   })
   assert.deepEqual(published, { skipped: false, ok: true, status: 200 })
-  assert.equal(posted.url, 'https://traces.softmax.com/v1/traces')
-  assert.equal(posted.options.headers.authorization, 'Bearer jwt-traces-token')
-  assert.equal(posted.options.headers.traceparent, `00-${expectedOtel}-${manifest.spanId}-01`)
-  assert.deepEqual(JSON.parse(posted.options.body), buildOtlpTracePayload(manifest))
+  assert.equal(tokenExchanges.length, 2, 'initial exchange + single 401 force-refresh')
+  assert.equal(tracePosts.length, 2)
+  assert.equal(tracePosts[0].headers.authorization, 'Bearer svc-access-token-1')
+  assert.equal(tracePosts[1].headers.authorization, 'Bearer svc-access-token-2')
+  assert.equal(tracePosts[1].headers.traceparent, `00-${expectedOtel}-${manifest.spanId}-01`)
+  assert.deepEqual(JSON.parse(tracePosts[1].body), buildOtlpTracePayload(manifest))
+  assert.deepEqual(seenTokens, ['svc-access-token-1', 'svc-access-token-2'])
+
+  // Persistent 401 stops after a single forced refresh retry instead of looping.
+  let persistentAttempts = 0
+  let persistentRefreshes = 0
+  const persistent401 = await publishManifestToTraces({
+    manifest,
+    baseUrl: 'https://traces.softmax.com',
+    tokenProvider: async ({ forceRefresh }) => {
+      if (forceRefresh) persistentRefreshes += 1
+      return forceRefresh ? 'refreshed-tok' : 'initial-tok'
+    },
+    fetcher: async () => {
+      persistentAttempts += 1
+      return new Response('', { status: 401 })
+    }
+  })
+  assert.deepEqual(persistent401, { skipped: false, ok: false, status: 401 })
+  assert.equal(persistentAttempts, 2)
+  assert.equal(persistentRefreshes, 1)
+
+  // Stalled 401 body abort must not trigger a post-deadline refresh or leave unhandled rejections.
+  const unhandled = []
+  const onUnhandled = (reason) => unhandled.push(reason)
+  process.on('unhandledRejection', onUnhandled)
+  try {
+    const providerCalls = []
+    const timedOut = await publishManifestToTraces({
+      manifest,
+      baseUrl: 'https://traces.softmax.com',
+      timeoutMs: 30,
+      tokenProvider: async ({ forceRefresh }) => {
+        providerCalls.push(forceRefresh)
+        return 'tok-before-deadline'
+      },
+      fetcher: async (_url, { signal }) => ({
+        status: 401,
+        ok: false,
+        arrayBuffer: () => new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        })
+      })
+    })
+    await sleep(50)
+    assert.deepEqual(timedOut, { skipped: false, ok: false, error: 'TimeoutError' })
+    assert.deepEqual(providerCalls, [false], 'aborted 401 must not start a post-deadline refresh')
+    assert.deepEqual(unhandled, [], 'aborted publish must leave no unhandled rejections')
+  } finally {
+    process.off('unhandledRejection', onUnhandled)
+  }
 })

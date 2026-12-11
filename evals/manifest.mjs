@@ -2,6 +2,7 @@
 // Records SHA-256 digests and byte lengths for both original and retimed `.packets.txt`
 // recordings alongside deterministic W3C Trace Context (`otelTraceId`) correlation fields.
 import { createHash } from 'node:crypto'
+import { createServiceTokenProviderFromEnv } from '@softmax-universe/identity/service'
 import { DEFAULT_MAX_GAP_MS, DEFAULT_TAIL_MS } from './recording.mjs'
 
 export const EVAL_MANIFEST_SCHEMA_VERSION = '1.0.0'
@@ -238,35 +239,209 @@ export function buildOtlpTracePayload (manifest) {
   }
 }
 
+const DEFAULT_TRACES_SCOPES = Object.freeze(['traces:ingest'])
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
+
+function trimmedEnv (env, key) {
+  const raw = env?.[key]
+  if (typeof raw !== 'string') return ''
+  return raw.trim()
+}
+
+function isLoopbackHost (hostname) {
+  const lower = hostname.toLowerCase()
+  return LOOPBACK_HOSTS.has(lower) || lower.endsWith('.localhost') || /^127(?:\.\d{1,3}){3}$/.test(lower)
+}
+
+function validateTracesBaseUrl (raw) {
+  let parsed
+  try {
+    parsed = new URL(raw)
+  } catch {
+    throw new Error('TRACES_BASE_URL must be a valid HTTP(S) URL')
+  }
+  if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error('TRACES_BASE_URL must be a clean HTTP(S) URL without credentials, query, or hash')
+  }
+  if (parsed.protocol === 'http:' && !isLoopbackHost(parsed.hostname)) {
+    throw new Error('TRACES_BASE_URL must use HTTPS outside loopback')
+  }
+  return parsed.toString().replace(/\/+$/, '')
+}
+
+function noRedirectFetch (fetcher, input, init) {
+  if (input instanceof Request) {
+    return fetcher(new Request(input, { ...init, redirect: 'manual' }))
+  }
+  return fetcher(input, { ...init, redirect: 'manual' })
+}
+
+function raceWithSignal (promise, signal) {
+  if (!signal) return promise
+  if (signal.aborted) {
+    promise.catch(() => {})
+    return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      }
+    )
+  })
+}
+
+const JWK_PRIVATE_FIELDS = Object.freeze(['d', 'p', 'q', 'dp', 'dq', 'qi', 'k'])
+
+/** Collect traces secret strings from env so logs and serialized JSON artifacts redact them even on config errors. */
+export function collectTracesSecrets (env = process.env) {
+  const secrets = new Set()
+  const addWithJsonForm = (value) => {
+    if (typeof value !== 'string' || value.length === 0) return
+    secrets.add(value)
+    const jsonEscaped = JSON.stringify(value).slice(1, -1)
+    if (jsonEscaped.length > 0) secrets.add(jsonEscaped)
+  }
+
+  addWithJsonForm(trimmedEnv(env, 'TRACES_INGEST_TOKEN'))
+
+  const rawPem = typeof env?.TRACES_SERVICE_PRIVATE_KEY_PEM === 'string' ? env.TRACES_SERVICE_PRIVATE_KEY_PEM : ''
+  const trimmedPem = rawPem.trim()
+  if (trimmedPem) {
+    const normalizedPem = trimmedPem
+      .replace(/\\r\\n/g, '\n')
+      .replace(/\\n/g, '\n')
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n')
+      .trim()
+    addWithJsonForm(rawPem)
+    addWithJsonForm(trimmedPem)
+    addWithJsonForm(normalizedPem)
+    addWithJsonForm(normalizedPem.replace(/\n/g, '\\n'))
+    addWithJsonForm(normalizedPem.replace(/\n/g, '\\r\\n'))
+  }
+
+  const jwkRaw = trimmedEnv(env, 'TRACES_SERVICE_PRIVATE_JWK')
+  if (jwkRaw) {
+    addWithJsonForm(jwkRaw)
+    try {
+      const parsed = JSON.parse(jwkRaw)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        addWithJsonForm(JSON.stringify(parsed))
+        for (const field of JWK_PRIVATE_FIELDS) {
+          addWithJsonForm(parsed[field])
+        }
+        if (Array.isArray(parsed.oth)) {
+          for (const prime of parsed.oth) {
+            if (!prime || typeof prime !== 'object') continue
+            for (const field of ['r', 'd', 't']) addWithJsonForm(prime[field])
+          }
+        }
+      }
+    } catch {
+      // Invalid JWK JSON is rejected by createServiceTokenProviderFromEnv.
+    }
+  }
+
+  return [...secrets].sort((a, b) => b.length - a.length)
+}
+
 /**
- * Optionally publish the eval artifact manifest summary to Softmax Traces (`POST /v1/traces`).
- * Strictly a no-op when `baseUrl` is unset so offline and existing eval runs are unaffected.
+ * Resolve optional Softmax Traces OTLP publishing configuration from canonical environment variables.
+ * - Clean no-op (`enabled: false`) when `TRACES_BASE_URL` and all `TRACES_SERVICE_*` vars are absent.
+ * - Fails closed on legacy `TRACES_INGEST_TOKEN` or partial/invalid `TRACES_BASE_URL` / `TRACES_SERVICE_*` config.
+ */
+export function resolveTracesConfig (env = process.env, { fetcher } = {}) {
+  if (trimmedEnv(env, 'TRACES_INGEST_TOKEN')) {
+    throw new Error('TRACES_INGEST_TOKEN is no longer supported; configure IDENTITY_ISSUER and TRACES_SERVICE_* service-JWT authentication')
+  }
+
+  const baseUrlRaw = trimmedEnv(env, 'TRACES_BASE_URL')
+  const baseUrl = baseUrlRaw ? validateTracesBaseUrl(baseUrlRaw) : null
+  const defaultResource = baseUrl ? new URL(baseUrl).origin : undefined
+  const tokenFetch = fetcher ? (request) => noRedirectFetch(fetcher, request) : undefined
+
+  const tokenProvider = createServiceTokenProviderFromEnv({
+    prefix: 'TRACES_SERVICE',
+    env,
+    ...(defaultResource ? { defaultResource } : {}),
+    defaultScopes: DEFAULT_TRACES_SCOPES,
+    ...(tokenFetch ? { fetch: tokenFetch } : {})
+  })
+
+  if (tokenProvider) {
+    if (!baseUrl) {
+      throw new Error('TRACES_BASE_URL is required when TRACES_SERVICE_* authentication is configured')
+    }
+    return { enabled: true, mode: 'service_jwt', baseUrl, tokenProvider }
+  }
+
+  if (baseUrl) {
+    throw new Error('TRACES_SERVICE_* credentials are required when TRACES_BASE_URL is configured')
+  }
+
+  return { enabled: false, mode: 'disabled', baseUrl: null, tokenProvider: null }
+}
+
+/**
+ * Optionally publish the eval artifact manifest summary to Softmax Traces (`POST /v1/traces`)
+ * using RS256/EdDSA service-JWT authentication with single-401 forced refresh.
+ * Strictly a no-op when unconfigured so offline and existing eval runs are unaffected.
  */
 export async function publishManifestToTraces ({
   manifest,
   baseUrl = null,
-  token = null,
+  tokenProvider = null,
   fetcher = fetch,
   timeoutMs = 15_000,
+  onToken = () => {},
   log = () => {}
 }) {
-  if (!baseUrl) return { skipped: true, reason: 'unconfigured' }
+  if (!baseUrl && !tokenProvider) return { skipped: true, reason: 'unconfigured' }
+  if (!baseUrl || !tokenProvider) {
+    throw new Error('both baseUrl and tokenProvider are required to publish traces')
+  }
+
   const normalized = baseUrl.replace(/\/+$/, '')
   const url = normalized.endsWith('/v1/traces') ? normalized : `${normalized}/v1/traces`
-  const headers = {
-    'content-type': 'application/json',
-    traceparent: `00-${manifest.otelTraceId}-${manifest.spanId}-01`
-  }
-  if (token) headers.authorization = `Bearer ${token}`
+  const body = JSON.stringify(buildOtlpTracePayload(manifest))
+  const signal = AbortSignal.timeout(timeoutMs)
 
-  try {
-    const response = await fetcher(url, {
+  const postOnce = async (forceRefresh) => {
+    if (signal.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+    const accessToken = await raceWithSignal(Promise.resolve().then(() => tokenProvider({ forceRefresh })), signal)
+    if (signal.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+    if (typeof accessToken !== 'string' || !accessToken.trim()) {
+      throw new Error('service token provider returned an empty access token')
+    }
+    onToken(accessToken)
+    const response = await noRedirectFetch(fetcher, url, {
       method: 'POST',
-      headers,
-      body: JSON.stringify(buildOtlpTracePayload(manifest)),
-      signal: AbortSignal.timeout(timeoutMs)
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${accessToken}`,
+        traceparent: `00-${manifest.otelTraceId}-${manifest.spanId}-01`
+      },
+      body,
+      signal
     })
     await response.arrayBuffer().catch(() => {})
+    if (signal.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+    return response
+  }
+
+  try {
+    let response = await postOnce(false)
+    if (response.status === 401 && !signal.aborted) {
+      response = await postOnce(true)
+    }
     if (!response.ok) {
       log(`traces manifest publish returned HTTP ${response.status}`)
       return { skipped: false, ok: false, status: response.status }
@@ -274,7 +449,7 @@ export async function publishManifestToTraces ({
     log(`published eval manifest summary to traces (otelTraceId=${manifest.otelTraceId})`)
     return { skipped: false, ok: true, status: response.status }
   } catch (error) {
-    const code = error?.cause?.code || error?.name || 'failed'
+    const code = error?.reason || error?.cause?.code || error?.name || 'failed'
     log(`traces manifest publish failed: ${code}`)
     return { skipped: false, ok: false, error: code }
   }
