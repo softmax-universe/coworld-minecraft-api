@@ -125,19 +125,23 @@ test('/link RFC 8628 flow: pending -> slow_down (no 60s cap) -> verified RS256 l
   let idTokenSecret = ''
   let pollAttempt = 0
 
+  let seenDeviceResource = null
   const mock = await startMockIdentityServer({
     keys: [key],
-    deviceHandler: (_params, issuer) => ({
-      status: 200,
-      body: {
-        device_code: deviceCodeSecret,
-        user_code: 'WXYZ-1234',
-        verification_uri: `${issuer}/device`,
-        verification_uri_complete: `${issuer}/device?user_code=WXYZ-1234`,
-        expires_in: 600,
-        interval: 60
+    deviceHandler: (params, issuer) => {
+      seenDeviceResource = params.get('resource')
+      return {
+        status: 200,
+        body: {
+          device_code: deviceCodeSecret,
+          user_code: 'WXYZ-1234',
+          verification_uri: `${issuer}/device`,
+          verification_uri_complete: `${issuer}/device?user_code=WXYZ-1234`,
+          expires_in: 600,
+          interval: 60
+        }
       }
-    }),
+    },
     tokenHandler: (params, issuer) => {
       assert.equal(params.get('grant_type'), 'urn:ietf:params:oauth:grant-type:device_code')
       assert.equal(params.get('device_code'), deviceCodeSecret)
@@ -180,6 +184,8 @@ test('/link RFC 8628 flow: pending -> slow_down (no 60s cap) -> verified RS256 l
   const manager = createDeviceLinkManager({
     issuer: mock.issuer,
     clientId: 'coworld-minecraft-api',
+    audience: 'coworld-minecraft-api',
+    resource: 'https://softmax.com/api',
     store,
     sleepFn: async (ms) => { sleepDurationsMs.push(ms) },
     log: (line) => logs.push(line)
@@ -196,6 +202,7 @@ test('/link RFC 8628 flow: pending -> slow_down (no 60s cap) -> verified RS256 l
   })
 
   const outcome = await command.completion
+  assert.equal(seenDeviceResource, 'https://softmax.com/api')
   assert.equal(outcome.status, 'linked')
   assert.equal(outcome.binding.mcUuid, playerUuid)
   assert.equal(outcome.binding.softmaxSub, 'usr_alice_verified')
@@ -242,16 +249,19 @@ test('/link rejects offline/bot UUIDs, handles cancellation race, denied/expired
   let nextTokenError = 'access_denied'
   const mock = await startMockIdentityServer({
     keys: [key],
-    deviceHandler: (_params, issuer) => ({
-      status: 200,
-      body: {
-        device_code: 'dc-err',
-        user_code: 'ABCD-5678',
-        verification_uri: `${issuer}/device`,
-        expires_in: 60,
-        interval: 1
+    deviceHandler: (params, issuer) => {
+      assert.equal(params.has('resource'), false)
+      return {
+        status: 200,
+        body: {
+          device_code: 'dc-err',
+          user_code: 'ABCD-5678',
+          verification_uri: `${issuer}/device`,
+          expires_in: 60,
+          interval: 1
+        }
       }
-    }),
+    },
     tokenHandler: (_params, issuer) => {
       if (nextTokenError === 'success') {
         const nowSec = Math.floor(Date.now() / 1000)

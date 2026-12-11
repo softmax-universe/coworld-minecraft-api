@@ -103,6 +103,7 @@ export async function startGateway ({ serverDir, workDir, port, api, onLine = ()
       CRAFTMAX_LISTEN: `127.0.0.1:${port}`,
       CRAFTMAX_LINKS: path.join(state, 'links.json'),
       CRAFTMAX_TEXT_LEDGER: path.join(state, 'text-ledger'),
+      // Released craftmax-gateway reads SOFTMAX_API.
       ...(api ? { SOFTMAX_API: api } : {})
     }
   })

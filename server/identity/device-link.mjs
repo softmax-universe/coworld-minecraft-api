@@ -203,6 +203,7 @@ export function createDeviceLinkManager ({
   issuer = DEFAULT_IDENTITY_ISSUER,
   clientId = 'coworld-minecraft-api',
   audience = null,
+  resource = null,
   scope = 'openid profile',
   store,
   jwksVerifier = null,
@@ -310,6 +311,9 @@ export function createDeviceLinkManager ({
         throw new Error('Link request was superseded or cancelled')
       }
       const body = new URLSearchParams({ client_id: clientId, scope })
+      if (typeof resource === 'string' && resource.trim()) {
+        body.set('resource', resource.trim())
+      }
       const response = await fetcher(resolved.deviceAuthorizationEndpoint, {
         method: 'POST',
         headers: {

@@ -7,7 +7,7 @@
 //
 //   node dev/local-softmax.mjs [port] [relay host:port] [workspace id]
 //
-// Then run the helper suite with SOFTMAX_API=http://127.0.0.1:<port> and any COGENT_CREDENTIAL.
+// Then run the helper suite with SOFTMAX_API_URL=http://127.0.0.1:<port> and any COGENT_CREDENTIAL.
 import { createServer } from 'node:http'
 import { connect } from 'node:net'
 
