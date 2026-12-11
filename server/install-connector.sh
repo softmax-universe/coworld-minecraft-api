@@ -4,6 +4,10 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$here/versions.env"
+if [[ ! $CRAFTMAX_CONNECTOR_SHA256 =~ ^[0-9a-f]{64}$ ]]; then
+  echo "Invalid CraftMax connector SHA-256 checksum." >&2
+  exit 1
+fi
 server_dir="$(mkdir -p "$1" && cd "$1" && pwd)"
 stage="$(mktemp -d "$server_dir/.connector-install.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
