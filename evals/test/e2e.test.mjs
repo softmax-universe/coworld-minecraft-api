@@ -140,10 +140,14 @@ function checkFiles (got) {
   assert.equal(got.code, 0, got.output)
   assert.deepEqual(got.order, NAMES, 'the manifest and both recordings arrived, results.json last')
   const manifest = JSON.parse(got.files['eval-manifest.json'])
-  for (const packet of [manifest.originalPackets, manifest.retimedPackets]) {
-    const bytes = Buffer.from(got.files[packet.path])
-    assert.equal(packet.bytes, bytes.length)
-    assert.equal(packet.sha256, createHash('sha256').update(bytes).digest('hex'))
+  for (const artifact of [
+    manifest.originalPackets,
+    manifest.retimedPackets,
+    manifest.artifacts.find(({ name }) => name === 'results.json')
+  ]) {
+    const bytes = Buffer.from(got.files[artifact.path])
+    assert.equal(artifact.bytes, bytes.length)
+    assert.equal(artifact.sha256, createHash('sha256').update(bytes).digest('hex'))
   }
   assert.deepEqual(Object.keys(got.results), ['suite', 'error', 'tasks'])
   assert.equal(got.results.suite, 'tutorial')

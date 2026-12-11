@@ -483,10 +483,8 @@ async function main () {
     }
   }
 
-  // Write results.json with single-pass redaction; isolate manifest generation so
-  // an optional manifest error can never prevent results.json delivery.
-  const redactedResults = redact(jsonText(results, 2))
-  const resultsDigest = digestContent(redactedResults)
+  write('results.json', () => jsonText(results, 2))
+  const resultFile = files.pop()
   let manifest = null
   try {
     const cleanOptional = (value) => (value == null ? null : redact(String(value)))
@@ -510,7 +508,7 @@ async function main () {
         tailMs: DEFAULT_TAIL_MS
       },
       taskReplays: taskReplayManifests,
-      artifacts: [...artifactDigests, { name: 'results.json', path: 'results.json', ...resultsDigest }]
+      artifacts: artifactDigests
     })
     if (write(EVAL_MANIFEST_FILE, () => jsonText(manifest, 2), { alreadyRedacted: true }) === null) {
       manifest = null
@@ -520,8 +518,8 @@ async function main () {
   } catch (error) {
     log(`${EVAL_MANIFEST_FILE} was not made: ${message(error)}`)
   }
-  // results.json is always written and uploaded last.
-  write('results.json', () => redactedResults, { alreadyRedacted: true })
+  // Keep the result upload last and give it its own time budget.
+  files.push(resultFile)
 
   // A stopped eval has only the pod's last two minutes, so the other files get less of them.
   const accepted = await uploadFiles({ files, uploads, log, othersBudgetMs: (stop.reason ? 45 : 240) * 1000 })

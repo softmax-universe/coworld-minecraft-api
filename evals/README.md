@@ -273,7 +273,7 @@ The image's own variables. None is needed in the cluster:
 | `events.json` | `eval_id`, `suite`, `pilot`, `cogent` (the player's name, or `null`), `started_at`, `ended_at`, and `events`: a list of `{at, kind, ...}` in order |
 | `eval-manifest.json` | Canonical artifact manifest recording `schemaVersion`, `appId`, `traceId`, W3C `otelTraceId` (`SHA-256("softmax:otel-trace-id:v1:<appId>:<traceId>")`), `originalPackets` and `retimedPackets` SHA-256 digests and byte lengths, retiming parameters, per-task replay hashes, and participant metadata. Written for every run and uploaded when `EVAL_UPLOADS` includes `eval-manifest.json` (and included in the Traces completion event when configured) |
 
-When Traces is configured, the eval posts a canonical `minecraft_eval_completed` world event after the artifact uploads. The event includes the manifest and the file names the platform accepted. The publisher logs success when Traces returns an ingest receipt for the eval's trace ID. Traces publishing failures don't change the result upload or the exit code.
+In a trusted environment configured for Traces, the eval posts a canonical `minecraft_eval_completed` world event after the artifact uploads. The event includes the manifest and the file names the platform accepted. The publisher logs success when Traces returns an ingest receipt for the eval's trace ID. Traces publishing failures don't change the result upload or the exit code. Hosted eval jobs can run without a signing key. Keep the signing key in the trusted publisher environment.
 
 The kinds of event:
 
