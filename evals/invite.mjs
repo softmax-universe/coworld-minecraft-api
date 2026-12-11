@@ -56,7 +56,11 @@ function eachLine (stream, onLine) {
  * @returns {Promise<{ workspaceId: string | undefined, stop: () => Promise<void> }>}
  */
 export function startInvite ({ command, env = process.env, credential, address, pilotName, message, timeoutSeconds = 180, signal, onStderr = () => {}, redact = (text) => text, stopWaitMs = KILL_AFTER_MS + 5000, log = () => {} }) {
-  const { COGENT_CREDENTIAL: _credential, EVAL_UPLOADS: _uploads, EVAL_INFERENCE_KEY: _inference, TRACES_INGEST_TOKEN: _tracesToken, ...childEnv } = env
+  const childEnv = {}
+  for (const [key, value] of Object.entries(env)) {
+    if (key === 'COGENT_CREDENTIAL' || key === 'EVAL_UPLOADS' || key === 'EVAL_INFERENCE_KEY' || key.startsWith('TRACES_')) continue
+    childEnv[key] = value
+  }
   const child = spawn(command, {
     shell: true,
     // A process group of its own, so that stopping it also stops what the

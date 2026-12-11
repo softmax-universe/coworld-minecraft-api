@@ -13,6 +13,7 @@
     "node": ">=24"
   },
   "dependencies": {
+    "@softmax-universe/identity": "0.12.0",
     "mcraft-fun-mineflayer": "0.1.23",
     "mineflayer": "4.39.0"
   },
