@@ -1,0 +1,16 @@
+# Velocity online-mode proxy configuration template (Phase 4B).
+# Human players connect here with Mojang/Microsoft online-mode authentication.
+# Paper runs on loopback 127.0.0.1:25566 behind modern forwarding and nftables.
+config-version = "2.7"
+bind = "0.0.0.0:25565"
+motd = "Softmax minecraft-api | Minecraft 26.1.2 | Run /link to connect Softmax Identity"
+show-max-players = 32
+online-mode = true
+force-key-authentication = true
+prevent-client-proxy-connections = false
+player-info-forwarding-mode = "modern"
+forwarding-secret-file = "forwarding.secret"
+
+[servers]
+main = "127.0.0.1:25566"
+try = ["main"]

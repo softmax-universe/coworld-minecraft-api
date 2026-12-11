@@ -8,7 +8,16 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { createHash } from 'node:crypto'
 import { invitationText, startInvite } from '../invite.mjs'
+import {
+  EVAL_MANIFEST_SCHEMA_VERSION,
+  buildEvalManifest,
+  buildOtlpTracePayload,
+  deriveOtelTraceId,
+  digestContent,
+  publishManifestToTraces
+} from '../manifest.mjs'
 import { loginStep } from '../players.mjs'
 import { createPresence, secondsOnServer } from '../presence.mjs'
 import { taskMark, taskReplay, taskReplayName, trimRecording } from '../recording.mjs'
@@ -675,4 +684,82 @@ test('a graded task: the grader\'s answer, and how the task ends', async () => {
   const stopped = createStop()
   stopped.trigger('sigterm')
   assert.equal((await run({ stop: stopped })).detail, 'the eval was stopped (SIGTERM)')
+})
+
+test('eval artifact manifest: deterministic otelTraceId, original + retimed .packets.txt SHA-256, and optional Traces publish', async () => {
+  const expectedOtel = createHash('sha256')
+    .update('softmax:otel-trace-id:v1:coworld-minecraft-api:eval-42')
+    .digest('hex')
+    .slice(0, 32)
+  assert.equal(deriveOtelTraceId('coworld-minecraft-api', 'eval-42'), expectedOtel)
+  assert.match(expectedOtel, /^[0-9a-f]{32}$/)
+  assert.throws(() => deriveOtelTraceId(' coworld-minecraft-api ', 'eval-42'), /whitespace/)
+  assert.notEqual(
+    deriveOtelTraceId('coworld-minecraft-api', 'eval-42'),
+    deriveOtelTraceId('coworld-minecraft-api', 'eval-43')
+  )
+
+  const originalText = [
+    HEADER,
+    'S play:login +0 {"entityId":1}',
+    `S play:update_time +1 ${TIME}`,
+    `S play:position +3 ${place(1, -5.5)}`,
+    `S play:update_time +1000 ${TIME}`,
+    `S play:position +2000 ${place(2, -5.5)}`,
+    taskMark('join'),
+    'S play:player_chat +4000 {"plainMessage":"hello"}',
+    ''
+  ].join('\n')
+  const retimedText = trimRecording(originalText)
+  const joinReplay = taskReplay(retimedText, 'join')
+
+  const manifest = buildEvalManifest({
+    appId: 'coworld-minecraft-api',
+    evalId: 'eval-42',
+    suite: 'tutorial',
+    traceId: 'eval-42',
+    startedAt: '2026-12-11T00:00:00.000Z',
+    endedAt: '2026-12-11T00:05:00.000Z',
+    pilotName: 'Pilot',
+    cogent: 'cogent_alpha',
+    workspaceId: 'ws_42',
+    cogentIdentitySub: 'svc_cogent_alpha',
+    originalPackets: { path: 'pilot.original.packets.txt', content: originalText },
+    retimedPackets: { path: 'pilot.packets.txt', content: retimedText },
+    retiming: { applied: true, maxGapMs: 1500, tailMs: 3000 },
+    taskReplays: [{ taskId: 'join', path: 'join.replay', content: joinReplay }],
+    artifacts: [{ name: 'pilot.packets.txt', path: 'pilot.packets.txt', ...digestContent(retimedText) }]
+  })
+
+  assert.equal(manifest.schemaVersion, EVAL_MANIFEST_SCHEMA_VERSION)
+  assert.equal(manifest.otelTraceId, expectedOtel)
+  assert.equal(manifest.originalPackets.sha256, digestContent(originalText).sha256)
+  assert.equal(manifest.originalPackets.bytes, Buffer.byteLength(originalText, 'utf8'))
+  assert.equal(manifest.retimedPackets.sha256, digestContent(retimedText).sha256)
+  assert.equal(manifest.retimedPackets.bytes, Buffer.byteLength(retimedText, 'utf8'))
+  assert.notEqual(manifest.originalPackets.sha256, manifest.retimedPackets.sha256)
+  assert.equal(manifest.retiming.applied, true)
+  assert.equal(manifest.participants.cogent.identitySub, 'svc_cogent_alpha')
+  assert.equal(manifest.taskReplays[0].sha256, digestContent(joinReplay).sha256)
+
+  // Traces publish is strictly a no-op when unconfigured.
+  const skippedResult = await publishManifestToTraces({ manifest, endpoint: null })
+  assert.deepEqual(skippedResult, { skipped: true, reason: 'unconfigured' })
+
+  // When configured, sends OTLP JSON with W3C traceparent and bearer token.
+  let posted = null
+  const published = await publishManifestToTraces({
+    manifest,
+    endpoint: 'https://traces.softmax.com',
+    token: 'jwt-traces-token',
+    fetcher: async (url, options) => {
+      posted = { url, options }
+      return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(0) }
+    }
+  })
+  assert.deepEqual(published, { skipped: false, ok: true, status: 200 })
+  assert.equal(posted.url, 'https://traces.softmax.com/v1/traces')
+  assert.equal(posted.options.headers.authorization, 'Bearer jwt-traces-token')
+  assert.equal(posted.options.headers.traceparent, `00-${expectedOtel}-${manifest.spanId}-01`)
+  assert.deepEqual(JSON.parse(posted.options.body), buildOtlpTracePayload(manifest))
 })

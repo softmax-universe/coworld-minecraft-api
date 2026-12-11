@@ -5,6 +5,59 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 heap="${MC_HEAP:-16G}"
 
+# Phase 4B AuthMe retirement & online-mode startup guard.
+legacy_authme="${MC_LEGACY_AUTHME:-1}"
+case "$legacy_authme" in
+  0|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]|[Oo][Ff][Ff]) legacy_authme=0 ;;
+  1|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|[Oo][Nn]) legacy_authme=1 ;;
+  *) echo "Invalid MC_LEGACY_AUTHME=$legacy_authme (expected 0 or 1)" >&2; exit 1 ;;
+esac
+auth_mode="${MC_AUTH_MODE:-$([[ "$legacy_authme" == "1" ]] && echo legacy-authme || echo online-proxy)}"
+
+if [[ "$auth_mode" == "legacy-authme" ]]; then
+  if [[ "$legacy_authme" != "1" ]]; then
+    echo "ERROR: Contradictory config: MC_AUTH_MODE=legacy-authme cannot be combined with MC_LEGACY_AUTHME=0." >&2
+    exit 1
+  fi
+  if [[ ! -f plugins/AuthMe.jar ]]; then
+    echo "ERROR: Refusing to start in legacy-authme mode without plugins/AuthMe.jar (offline-mode server would be unauthenticated)." >&2
+    exit 1
+  fi
+  echo "WARNING: Starting in deprecated legacy-authme mode (MC_LEGACY_AUTHME=1). Migrate player UUIDs and switch to MC_AUTH_MODE=online-proxy before Phase 5B." >&2
+elif [[ "$auth_mode" == "online-proxy" ]]; then
+  if [[ "$legacy_authme" == "1" ]]; then
+    echo "ERROR: Contradictory config: MC_AUTH_MODE=online-proxy cannot be combined with MC_LEGACY_AUTHME=1." >&2
+    exit 1
+  fi
+  if [[ -f plugins/AuthMe.jar ]]; then
+    echo "ERROR: Refusing to start in online-proxy mode while legacy plugins/AuthMe.jar is installed." >&2
+    exit 1
+  fi
+  if ! command -v node >/dev/null 2>&1 || [[ ! -f identity/proxy-firewall.mjs ]]; then
+    echo "ERROR: Refusing to start in online-proxy mode without node and identity/proxy-firewall.mjs for structural config validation." >&2
+    exit 1
+  fi
+  node identity/proxy-firewall.mjs --validate-server-dir "$PWD" --mode online-proxy
+elif [[ "$auth_mode" == "online" ]]; then
+  if [[ "$legacy_authme" == "1" ]]; then
+    echo "ERROR: Contradictory config: MC_AUTH_MODE=online cannot be combined with MC_LEGACY_AUTHME=1." >&2
+    exit 1
+  fi
+  if [[ -f plugins/AuthMe.jar ]]; then
+    echo "ERROR: Refusing to start in online mode while legacy plugins/AuthMe.jar is installed." >&2
+    exit 1
+  fi
+  if command -v node >/dev/null 2>&1 && [[ -f identity/proxy-firewall.mjs ]]; then
+    node identity/proxy-firewall.mjs --validate-server-dir "$PWD" --mode online
+  elif ! grep -Eq '^online-mode=true$' server.properties || ! grep -Eq '^enforce-secure-profile=true$' server.properties; then
+    echo "ERROR: Refusing to start in online mode unless online-mode=true and enforce-secure-profile=true are set in server.properties." >&2
+    exit 1
+  fi
+else
+  echo "ERROR: Unknown MC_AUTH_MODE=$auth_mode (expected legacy-authme, online-proxy, or online)" >&2
+  exit 1
+fi
+
 # The Minecraft EULA must be accepted to run a server:
 # https://aka.ms/MinecraftEULA
 echo "eula=true" > eula.txt

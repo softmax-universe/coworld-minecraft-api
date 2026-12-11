@@ -18,7 +18,7 @@ const port = Number(process.argv[3] || 8765)
 const host = process.env.RECEIVER_HOST || '127.0.0.1'
 // The whole run's files, then one replay per task of any suite, as the platform names them.
 const TASK_IDS = [...new Set(Object.values(SUITES).flat().map((task) => task.id))]
-const NAMES = ['pilot.packets.txt', 'events.json', ...TASK_IDS.map(taskReplayName), 'results.json']
+const NAMES = ['pilot.original.packets.txt', 'pilot.packets.txt', 'events.json', ...TASK_IDS.map(taskReplayName), 'eval-manifest.json', 'results.json']
 
 mkdirSync(dir, { recursive: true })
 http.createServer((request, response) => {

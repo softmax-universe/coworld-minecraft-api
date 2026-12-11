@@ -7,6 +7,14 @@
 # Usage: fetch-libraries.sh <server-dir>
 set -euo pipefail
 
+legacy_authme="${MC_LEGACY_AUTHME:-1}"
+case "$legacy_authme" in
+  0|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]|[Oo][Ff][Ff])
+    echo "Skipping legacy AuthMe Maven libraries (MC_LEGACY_AUTHME=0)."
+    exit 0
+    ;;
+esac
+
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 libraries="$1/libraries"
 lock="$here/authme-libraries.lock"

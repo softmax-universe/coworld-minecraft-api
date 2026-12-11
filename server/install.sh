@@ -42,8 +42,20 @@ systemctl reload nftables
 
 install -m 0644 "$here/systemd/minecraft-api.service" /etc/systemd/system/
 install -m 0644 "$here/systemd/minecraft-api-craftmax.service" /etc/systemd/system/
+install -m 0644 "$here/systemd/minecraft-api-identity.service" /etc/systemd/system/
 install -m 0644 "$here/systemd/minecraft-api-backup.service" /etc/systemd/system/
 install -m 0644 "$here/systemd/minecraft-api-backup.timer" /etc/systemd/system/
+
+# Persist selected auth mode flags so restarts never silently fall back to legacy-authme.
+if [[ -n "${MC_LEGACY_AUTHME:-}" || -n "${MC_AUTH_MODE:-}" ]]; then
+  mkdir -p /etc/systemd/system/minecraft-api.service.d
+  {
+    echo "[Service]"
+    [[ -n "${MC_LEGACY_AUTHME:-}" ]] && echo "Environment=MC_LEGACY_AUTHME=${MC_LEGACY_AUTHME}"
+    [[ -n "${MC_AUTH_MODE:-}" ]] && echo "Environment=MC_AUTH_MODE=${MC_AUTH_MODE}"
+  } > /etc/systemd/system/minecraft-api.service.d/auth-mode.conf
+  chmod 0644 /etc/systemd/system/minecraft-api.service.d/auth-mode.conf
+fi
 systemctl daemon-reload
 systemctl enable minecraft-api.service minecraft-api-craftmax.service minecraft-api-backup.timer
 systemctl restart minecraft-api.service

@@ -16,6 +16,9 @@
 // replay per task: the world as it stood when the task was given, sent at
 // once, then that task's packets, and nothing of the tasks after it.
 
+export const DEFAULT_MAX_GAP_MS = 1500
+export const DEFAULT_TAIL_MS = 3000
+
 // A packet's line: `S play:<name> +<ms since the line before> <json>`.
 const PACKET = /^([SC]) ([^ :]+):([^ :]+) \+(\d+)(?= |$)/
 
@@ -45,7 +48,7 @@ function placeOf (json) {
  * but that time. A line that is not a packet's (the header, a blank line, a
  * comment, anything this does not know) is passed on as it is.
  */
-export function trimRecording (text, { maxGapMs = 1500 } = {}) {
+export function trimRecording (text, { maxGapMs = DEFAULT_MAX_GAP_MS } = {}) {
   const kept = []
   // The time of the packets left out since the last one kept.
   let carried = 0
@@ -109,7 +112,7 @@ const isTaskMark = (line) => line.startsWith('# task ')
  *
  * Null when the recording has no mark for the task: it never started.
  */
-export function taskReplay (text, taskId, { tailMs = 3000 } = {}) {
+export function taskReplay (text, taskId, { tailMs = DEFAULT_TAIL_MS } = {}) {
   const lines = text.split('\n')
   const mark = lines.indexOf(taskMark(taskId))
   if (mark < 0) return null

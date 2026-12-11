@@ -1,0 +1,9 @@
+name: SoftmaxLink
+version: 0.1.0
+main: softmax.link.SoftmaxLink
+api-version: "26.1"
+description: Links verified online-mode Minecraft players to identity.softmax.com via RFC 8628 Device Code flow.
+commands:
+  link:
+    description: Link your Minecraft account to your Softmax identity via browser approval.
+    usage: /link [status|unlink]

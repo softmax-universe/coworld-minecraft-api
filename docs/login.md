@@ -1,8 +1,10 @@
 # Login
 
-The server needs no Minecraft account. Instead, each name is protected by a
+The server needs no Minecraft account during the legacy `AuthMe` transition (`MC_LEGACY_AUTHME=1`). Instead, each name is protected by a
 password that the bot chooses the first time it joins. The server's login
 plugin, AuthMe, handles this through two chat commands.
+
+> **Migration note:** Legacy `AuthMe` is deprecated for Phase 5B removal in favor of online-mode human ingress with `/link` (`https://identity.softmax.com` RFC 8628 Device Code flow) and the separate JWT-authenticated bot ingress (`server/identity/bot-ingress.mjs`). See [`docs/authme-retirement.md`](authme-retirement.md).
 
 ## Choosing a name
 

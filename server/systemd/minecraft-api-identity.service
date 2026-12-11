@@ -1,0 +1,27 @@
+[Unit]
+Description=minecraft-api Softmax Identity link bridge and authenticated bot ingress
+After=network-online.target minecraft-api.service
+Wants=network-online.target
+
+[Service]
+User=mcserver
+Group=mcserver
+WorkingDirectory=/opt/minecraft-api
+Environment=SOFTMAX_IDENTITY_ISSUER=https://identity.softmax.com
+Environment=SOFTMAX_IDENTITY_AUDIENCE=coworld-minecraft-api
+Environment=MC_IDENTITY_STATE_DIR=/opt/minecraft-api/identity
+Environment=MC_LINK_BRIDGE_TOKEN_FILE=/opt/minecraft-api/plugins/SoftmaxLink/bridge.token
+Environment=MC_BACKEND_PORT=25566
+Environment=MC_BOT_INGRESS_PORT=25570
+Environment=MC_BOT_CONTROL_PORT=25571
+Environment=MC_LINK_BRIDGE_PORT=25682
+ExecStart=/usr/bin/node /opt/minecraft-api/identity/run-identity-service.mjs
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

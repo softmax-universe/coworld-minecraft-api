@@ -17,9 +17,13 @@ import path from 'node:path'
 import { builtSince, drawLayers, readBox, runGradedTask } from './grader.mjs'
 import { CLAIM, HELPER, HELPER_COMMANDS, cogentReady, helperSaid, linkPilot, plotBox, startGateway } from './helper.mjs'
 import { invitationText, startInvite } from './invite.mjs'
+import {
+  DEFAULT_EVAL_APP_ID, EVAL_MANIFEST_FILE, ORIGINAL_PACKETS_FILE, RETIMED_PACKETS_FILE,
+  buildEvalManifest, digestContent, publishManifestToTraces
+} from './manifest.mjs'
 import { blockReader, joinPlayer, startRecording } from './players.mjs'
 import { createPresence, secondsOnServer } from './presence.mjs'
-import { taskMark, taskReplay, taskReplayName, trimRecording } from './recording.mjs'
+import { DEFAULT_MAX_GAP_MS, DEFAULT_TAIL_MS, taskMark, taskReplay, taskReplayName, trimRecording } from './recording.mjs'
 import { envNumber, serverConfig, startServer } from './server.mjs'
 import {
   FLAT_CHECK, GROUND_Y, SUITE, SUITES, SUITE_SETUPS, arenaCommands, checkHello, checkJoin, createStop, helperArenaCommands, helperBody, instructionFor,
@@ -35,7 +39,7 @@ const startedAt = Date.now()
 
 // The credential and the upload URLs must reach no log and no file. Every
 // line printed and every file written goes through this.
-const secrets = [env.COGENT_CREDENTIAL, env.EVAL_INFERENCE_KEY]
+const secrets = [env.COGENT_CREDENTIAL, env.EVAL_INFERENCE_KEY, env.TRACES_AUTH_TOKEN]
 let uploads = {}
 let uploadsProblem = null
 try {
@@ -70,6 +74,7 @@ let invite = null
 let gateway = null
 let recording = null
 let cogent = null
+let workspaceId = null
 
 /** Read the environment. Throws with every problem at once. */
 function readConfig () {
@@ -239,7 +244,7 @@ async function runSuite (config) {
       onLine: (line) => { log(`gateway: ${line.slice(0, 1000)}`); event('gateway', { line: line.slice(0, 1000) }) }
     })
     const giveUpAt = Date.now() + config.inviteTimeoutSeconds * 1000
-    const workspaceId = await linkPilot({ url: gateway.url, credential: env.COGENT_CREDENTIAL, player: PILOT, giveUpAt, signal: stop.signal })
+    workspaceId = await linkPilot({ url: gateway.url, credential: env.COGENT_CREDENTIAL, player: PILOT, giveUpAt, signal: stop.signal })
     event('link', { workspace_id: workspaceId ?? null })
     await cogentReady({ url: gateway.url, player: PILOT, giveUpAt, signal: stop.signal })
     log(`the cogent of workspace ${workspaceId} has the helper`)
@@ -289,8 +294,9 @@ async function runSuite (config) {
     event('task_start', { task: join.id, invitation })
     recording.note(taskMark(join.id))
     log(`task ${join.id}: started`)
-    event('invite', { workspace_id: invite.workspaceId ?? null })
-    log(`the invitation was accepted${invite.workspaceId ? ` by workspace ${invite.workspaceId}` : ''}`)
+    workspaceId = invite.workspaceId ?? null
+    event('invite', { workspace_id: workspaceId })
+    log(`the invitation was accepted${workspaceId ? ` by workspace ${workspaceId}` : ''}`)
 
     record(timed(await runOne(join, async () => {
       const reading = await checkJoin({ command: server.command, pilotName: PILOT, spoken })
@@ -384,37 +390,65 @@ async function main () {
 
   const dir = path.join(config?.workDir ?? path.join(os.tmpdir(), 'minecraft-api-eval'), 'files')
   const files = []
-  const write = (name, contents) => {
+  const artifactDigests = []
+  // Redact at most once per artifact so hashed bytes match the exact bytes written to disk.
+  const write = (name, contents, { alreadyRedacted = false } = {}) => {
     try {
       mkdirSync(dir, { recursive: true })
-      writeFileSync(path.join(dir, name), redact(contents()))
+      const raw = contents()
+      const text = alreadyRedacted ? String(raw) : redact(raw)
+      writeFileSync(path.join(dir, name), text)
       files.push({ name, path: path.join(dir, name) })
+      artifactDigests.push({ name, path: name, ...digestContent(text) })
+      return text
     } catch (error) {
       log(`${name} was not written: ${message(error)}`)
       files.push({ name, path: null })
+      return null
     }
   }
   // The recording is shortened for watching (recording.mjs). A recording is
   // never worth an eval: if that fails, it is written as it was recorded.
+  // Both original and retimed SHA-256 digests are captured for eval-manifest.json.
   let shortened = null
+  let originalPacketMeta = null
+  let retimedPacketMeta = null
+  let retimingApplied = false
   if (recording) {
-    write('pilot.packets.txt', () => {
-      shortened = recording.text()
+    let originalText = null
+    try {
+      originalText = redact(recording.text())
+      originalPacketMeta = { path: ORIGINAL_PACKETS_FILE, ...digestContent(originalText) }
+    } catch (error) {
+      log(`the original recording was not read: ${message(error)}`)
+    }
+    if (originalText !== null && (uploads[ORIGINAL_PACKETS_FILE] || env.EVAL_WRITE_ORIGINAL_PACKETS === '1')) {
+      write(ORIGINAL_PACKETS_FILE, () => originalText, { alreadyRedacted: true })
+    }
+    const writtenRetimed = write(RETIMED_PACKETS_FILE, () => {
+      if (originalText === null) throw new Error('original recording unavailable')
+      shortened = originalText
       try {
-        shortened = trimRecording(shortened)
+        shortened = trimRecording(originalText, { maxGapMs: DEFAULT_MAX_GAP_MS })
+        retimingApplied = true
       } catch (error) {
         log(`the recording was not shortened: ${message(error)}`)
       }
       return shortened
-    })
-  } else files.push({ name: 'pilot.packets.txt', path: null })
+    }, { alreadyRedacted: true })
+    if (writtenRetimed !== null) {
+      retimedPacketMeta = { path: RETIMED_PACKETS_FILE, ...digestContent(writtenRetimed) }
+    }
+  } else files.push({ name: RETIMED_PACKETS_FILE, path: null })
+
+  const endedAt = Date.now()
   write('events.json', () => jsonText({
     eval_id: evalId,
     suite: results.suite,
     pilot: PILOT,
     cogent,
     started_at: new Date(startedAt).toISOString(),
-    ended_at: new Date().toISOString(),
+    ended_at: new Date(endedAt).toISOString(),
     events
   }, 1))
   // One replay per task that started, under the name the platform gives it
@@ -422,16 +456,72 @@ async function main () {
   // platform gives no such name, and uploadFiles then leaves the file out.
   // The last task's goes first: it is the one most watched, and each holds
   // the whole world. They go after events.json, so they never use up its time.
+  const taskReplayManifests = []
   for (const task of tasks.toReversed()) {
     let replay = null
     try {
-      replay = shortened === null ? null : taskReplay(shortened, task.id)
+      replay = shortened === null ? null : taskReplay(shortened, task.id, { tailMs: DEFAULT_TAIL_MS })
     } catch (error) {
       log(`the replay of ${task.id} was not made: ${message(error)}`)
     }
-    if (replay !== null) write(taskReplayName(task.id), () => replay)
+    if (replay !== null) {
+      const replayName = taskReplayName(task.id)
+      const writtenReplay = write(replayName, () => replay, { alreadyRedacted: true })
+      if (writtenReplay !== null) {
+        taskReplayManifests.push({
+          taskId: task.id,
+          path: replayName,
+          ...digestContent(writtenReplay),
+          tailMs: DEFAULT_TAIL_MS
+        })
+      }
+    }
   }
-  write('results.json', () => jsonText(results, 2))
+
+  // Write results.json with single-pass redaction; isolate manifest generation so
+  // an optional manifest error can never prevent results.json delivery.
+  const redactedResults = redact(jsonText(results, 2))
+  const resultsDigest = digestContent(redactedResults)
+  let manifest = null
+  try {
+    const cleanOptional = (value) => (value == null ? null : redact(String(value)))
+    manifest = buildEvalManifest({
+      appId: redact(String(env.EVAL_APP_ID || DEFAULT_EVAL_APP_ID)),
+      evalId: redact(String(evalId)),
+      suite: results.suite,
+      traceId: redact(String(env.EVAL_TRACE_ID || evalId)),
+      spanId: env.EVAL_SPAN_ID || null,
+      startedAt,
+      endedAt,
+      pilotName: PILOT,
+      cogent: cleanOptional(cogent),
+      workspaceId: cleanOptional(workspaceId),
+      cogentIdentitySub: cleanOptional(env.EVAL_COGENT_SUB || null),
+      originalPackets: originalPacketMeta,
+      retimedPackets: retimedPacketMeta,
+      retiming: {
+        applied: retimingApplied,
+        maxGapMs: DEFAULT_MAX_GAP_MS,
+        tailMs: DEFAULT_TAIL_MS
+      },
+      taskReplays: taskReplayManifests,
+      artifacts: [...artifactDigests, { name: 'results.json', path: 'results.json', ...resultsDigest }]
+    })
+    write(EVAL_MANIFEST_FILE, () => jsonText(manifest, 2), { alreadyRedacted: true })
+  } catch (error) {
+    log(`${EVAL_MANIFEST_FILE} was not made: ${message(error)}`)
+  }
+  // results.json is always written and uploaded last.
+  write('results.json', () => redactedResults, { alreadyRedacted: true })
+
+  if (manifest) {
+    await publishManifestToTraces({
+      manifest,
+      endpoint: env.TRACES_ENDPOINT || env.SOFTMAX_TRACES_URL || null,
+      token: env.TRACES_AUTH_TOKEN || null,
+      log
+    })
+  }
 
   // A stopped eval has only the pod's last two minutes, so the other files get less of them.
   const accepted = await uploadFiles({ files, uploads, log, othersBudgetMs: (stop.reason ? 45 : 240) * 1000 })
