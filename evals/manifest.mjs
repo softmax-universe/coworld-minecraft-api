@@ -240,18 +240,18 @@ export function buildOtlpTracePayload (manifest) {
 
 /**
  * Optionally publish the eval artifact manifest summary to Softmax Traces (`POST /v1/traces`).
- * Strictly a no-op when `endpoint` is unset so offline and existing eval runs are unaffected.
+ * Strictly a no-op when `baseUrl` is unset so offline and existing eval runs are unaffected.
  */
 export async function publishManifestToTraces ({
   manifest,
-  endpoint = null,
+  baseUrl = null,
   token = null,
   fetcher = fetch,
   timeoutMs = 15_000,
   log = () => {}
 }) {
-  if (!endpoint) return { skipped: true, reason: 'unconfigured' }
-  const normalized = endpoint.replace(/\/+$/, '')
+  if (!baseUrl) return { skipped: true, reason: 'unconfigured' }
+  const normalized = baseUrl.replace(/\/+$/, '')
   const url = normalized.endsWith('/v1/traces') ? normalized : `${normalized}/v1/traces`
   const headers = {
     'content-type': 'application/json',

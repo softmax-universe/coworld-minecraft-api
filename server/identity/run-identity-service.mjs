@@ -35,6 +35,7 @@ async function main () {
   const jwksUri = env.SOFTMAX_IDENTITY_JWKS_URI || null
   const clientId = env.SOFTMAX_IDENTITY_CLIENT_ID || 'coworld-minecraft-api'
   const audience = env.SOFTMAX_IDENTITY_AUDIENCE || DEFAULT_BOT_INGRESS_AUDIENCE
+  const resource = env.SOFTMAX_IDENTITY_RESOURCE?.trim() || null
   const botScopes = (env.SOFTMAX_BOT_REQUIRED_SCOPES || DEFAULT_BOT_INGRESS_SCOPE)
     .split(/[\s,]+/)
     .filter(Boolean)
@@ -60,6 +61,7 @@ async function main () {
     jwksUri,
     clientId,
     audience,
+    resource,
     store,
     log
   })

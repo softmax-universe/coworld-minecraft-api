@@ -344,8 +344,8 @@ test('the invite command: its environment, its JSON line, and stopping it', asyn
   const lines = []
   const invite = await startInvite({
     ...inviteOptions,
-    command: 'echo "$SOFTMAX_TOKEN $MC_SERVER $MC_NAME $INVITE_STAY $INVITE_MESSAGE [$COGENT_CREDENTIAL$EVAL_UPLOADS]" >&2; echo \'{"workspace_id":"ws_1"}\'; exec sleep 60',
-    env: { PATH: process.env.PATH, COGENT_CREDENTIAL: 'usr_secret', EVAL_UPLOADS: '{"a":"b"}' },
+    command: 'echo "$SOFTMAX_TOKEN $MC_SERVER $MC_NAME $INVITE_STAY $INVITE_MESSAGE [$COGENT_CREDENTIAL$EVAL_UPLOADS$TRACES_INGEST_TOKEN]" >&2; echo \'{"workspace_id":"ws_1"}\'; exec sleep 60',
+    env: { PATH: process.env.PATH, COGENT_CREDENTIAL: 'usr_secret', EVAL_UPLOADS: '{"a":"b"}', TRACES_INGEST_TOKEN: 'trc_secret' },
     onStderr: (line) => lines.push(line)
   })
   assert.equal(invite.workspaceId, 'ws_1')
@@ -743,14 +743,14 @@ test('eval artifact manifest: deterministic otelTraceId, original + retimed .pac
   assert.equal(manifest.taskReplays[0].sha256, digestContent(joinReplay).sha256)
 
   // Traces publish is strictly a no-op when unconfigured.
-  const skippedResult = await publishManifestToTraces({ manifest, endpoint: null })
+  const skippedResult = await publishManifestToTraces({ manifest, baseUrl: null })
   assert.deepEqual(skippedResult, { skipped: true, reason: 'unconfigured' })
 
   // When configured, sends OTLP JSON with W3C traceparent and bearer token.
   let posted = null
   const published = await publishManifestToTraces({
     manifest,
-    endpoint: 'https://traces.softmax.com',
+    baseUrl: 'https://traces.softmax.com',
     token: 'jwt-traces-token',
     fetcher: async (url, options) => {
       posted = { url, options }

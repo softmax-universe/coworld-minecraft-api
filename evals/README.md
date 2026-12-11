@@ -165,7 +165,7 @@ it stops the gateway. `events.json` has two more kinds of event: `helper`
 gateway printed), and `link` with the `workspace_id`.
 
 Its own variables: `EVAL_GATEWAY_PORT` (default `25681`, loopback only), and
-`SOFTMAX_API` for a stand-in for Softmax (below).
+`SOFTMAX_API_URL` for a stand-in for Softmax (below).
 
 ### Run it with a cogent on your machine
 
@@ -181,7 +181,7 @@ node dev/local-softmax.mjs 8786
 node dev/receiver.mjs eval-files 8765
 EVAL_UPLOADS='<the line the receiver printed>' \
 EVAL_ID=trial-1 EVAL_SUITE=helper COGENT_CREDENTIAL=local EVAL_PUBLIC_HOST=127.0.0.1 \
-SOFTMAX_API=http://127.0.0.1:8786 EVAL_SERVER_RUNNER=docker \
+SOFTMAX_API_URL=http://127.0.0.1:8786 EVAL_SERVER_RUNNER=docker \
   node run.mjs
 ```
 
@@ -252,6 +252,9 @@ The image's own variables. None is needed in the cluster:
 | `EVAL_CACHE_DIR` | `~/.cache/coworld-minecraft-api/evals` | Where a downloaded template is kept |
 | `EVAL_SERVER_RUNNER` | `java` | `docker` runs the server in a container of `EVAL_DOCKER_IMAGE` (`amazoncorretto:25`), for a machine with no Java 25 |
 | `EVAL_SERVER_START_TIMEOUT_SECONDS` | `300` | How long the server has to answer RCON |
+| `SOFTMAX_API_URL` | unset | Softmax API base URL passed to the helper suite's CraftMax gateway (`https://softmax.com/api/observatory` when unset) |
+| `TRACES_BASE_URL` | unset | Optional Softmax Traces base URL for OTLP manifest summary publishing (`POST /v1/traces`) |
+| `TRACES_INGEST_TOKEN` | unset | Optional bearer token for `TRACES_BASE_URL` (redacted from logs and artifacts, stripped from child invite env) |
 
 ## The files
 
@@ -261,7 +264,7 @@ The image's own variables. None is needed in the cluster:
 | `pilot.packets.txt` | The packets the server sent the pilot's client, as [mcraft-fun-mineflayer](https://www.npmjs.com/package/mcraft-fun-mineflayer) records them, shortened for watching. [minecraft-web-client](https://github.com/zardoy/minecraft-web-client) (https://mcraft.fun) plays such a file back as Minecraft, from where the pilot stood. About 10 MB for the world, and more with each minute. [`recording.mjs`](recording.mjs) shortens it in three ways, and keeps the packets in the order they came. A `position` packet that repeats the last one's x, y, z, yaw and pitch is left out, unless a `respawn` came between them: the recorder writes one a second for a pilot that never moves, and each resets the viewer's camera. Every `update_time` packet but the first is left out: while the cogent thinks, nothing else is sent. And no packet waits more than 1.5 seconds after the one before it, so the minutes a cogent spends thinking play back in moments. So the file does not say how long anything took. The real times are in `events.json`, and in each task's `started_at`, `ended_at` and `seconds_on_server` in `results.json` |
 | `<task-id>.replay` | One task's replay, as the platform's standard has it (the spec's "Suites, trajectories and replays"): `build-house.replay` opens at `build-house` and ends with it. Its bytes are a `.packets.txt` recording like `pilot.packets.txt`, and minecraft-web-client at mcraft.fun plays it: the manifest's `cogent_eval.replay_viewer.url` names that page, and the platform frames it. The viewer plays a recording from its first packet and has no way to skip ahead. So the file has every packet of `pilot.packets.txt` up to the task's start, each waiting `+0`: the viewer shows the world as it was when the task was given, at once. Then come the task's own packets with their waits, and the packets of the three seconds after the task ended, so that the last thing done is seen. Nothing later is in it. A task ends in the recording where the next one's mark is, or where the recording ends. There is one for each task that started, the first too, and each holds the whole world (about 10 MB). They are uploaded after `events.json`, the last task's first. `run.mjs` marks each task's start in the recording as it happens, with a line `# task <id>` that the viewer skips; `pilot.packets.txt` keeps those lines. `pilot.packets.txt` is no part of the standard: it is the whole run, offered as a download |
 | `events.json` | `eval_id`, `suite`, `pilot`, `cogent` (the player's name, or `null`), `started_at`, `ended_at`, and `events`: a list of `{at, kind, ...}` in order |
-| `eval-manifest.json` | Canonical artifact manifest recording `schemaVersion`, `appId`, `traceId`, W3C `otelTraceId` (`SHA-256("softmax:otel-trace-id:v1:<appId>:<traceId>")`), `originalPackets` and `retimedPackets` SHA-256 digests and byte lengths, retiming parameters, per-task replay hashes, and participant metadata. Written for every run and uploaded when `EVAL_UPLOADS` includes `eval-manifest.json` (and optionally summarized to `TRACES_ENDPOINT`/`SOFTMAX_TRACES_URL` when configured) |
+| `eval-manifest.json` | Canonical artifact manifest recording `schemaVersion`, `appId`, `traceId`, W3C `otelTraceId` (`SHA-256("softmax:otel-trace-id:v1:<appId>:<traceId>")`), `originalPackets` and `retimedPackets` SHA-256 digests and byte lengths, retiming parameters, per-task replay hashes, and participant metadata. Written for every run and uploaded when `EVAL_UPLOADS` includes `eval-manifest.json` (and optionally summarized to `TRACES_BASE_URL` when configured, authenticated with `TRACES_INGEST_TOKEN`) |
 
 The kinds of event:
 

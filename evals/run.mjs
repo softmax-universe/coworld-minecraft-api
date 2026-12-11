@@ -39,7 +39,7 @@ const startedAt = Date.now()
 
 // The credential and the upload URLs must reach no log and no file. Every
 // line printed and every file written goes through this.
-const secrets = [env.COGENT_CREDENTIAL, env.EVAL_INFERENCE_KEY, env.TRACES_AUTH_TOKEN]
+const secrets = [env.COGENT_CREDENTIAL, env.EVAL_INFERENCE_KEY, env.TRACES_INGEST_TOKEN]
 let uploads = {}
 let uploadsProblem = null
 try {
@@ -105,7 +105,7 @@ function readConfig () {
     inviteCommand: env.EVAL_INVITE_CMD || 'softmax-invite',
     inviteTimeoutSeconds: number('EVAL_INVITE_TIMEOUT_SECONDS', 180),
     gatewayPort: number('EVAL_GATEWAY_PORT', 25681),
-    softmaxApi: env.SOFTMAX_API || null,
+    softmaxApi: env.SOFTMAX_API_URL || null,
     // What a graded task asks a model with. No key: a graded task is an `error`.
     inference: env.EVAL_INFERENCE_KEY
       ? { key: env.EVAL_INFERENCE_KEY, url: env.EVAL_INFERENCE_URL || 'https://openrouter.ai/api/v1', model: env.EVAL_GRADER_MODEL || 'anthropic/claude-opus-5.5' }
@@ -517,8 +517,8 @@ async function main () {
   if (manifest) {
     await publishManifestToTraces({
       manifest,
-      endpoint: env.TRACES_ENDPOINT || env.SOFTMAX_TRACES_URL || null,
-      token: env.TRACES_AUTH_TOKEN || null,
+      baseUrl: env.TRACES_BASE_URL || null,
+      token: env.TRACES_INGEST_TOKEN || null,
       log
     })
   }
